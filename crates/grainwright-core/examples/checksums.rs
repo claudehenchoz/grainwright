@@ -5,8 +5,10 @@
 //! `web/bench/worker.js`.
 
 use grainwright_core::{
-    DiffusionMatrix, Method, OrderedMatrix, Palette, Plan, RandomRange, Rgba, composite, matrices,
+    DiffusionMatrix, Image, Method, OrderedMatrix, Palette, Plan, PngCompression, RandomRange,
+    Recipe, Rgba, composite, matrices,
 };
+use serde_json::{Map, Value};
 
 const WIDTH: usize = 317;
 const HEIGHT: usize = 211;
@@ -27,6 +29,34 @@ fn checksum(bytes: &[u8]) -> u32 {
     bytes.iter().fold(0x811C_9DC5, |hash, &b| {
         (hash ^ u32::from(b)).wrapping_mul(0x0100_0193)
     })
+}
+
+/// Recipes for the whole pipeline, as changes to the default one.
+const RECIPES: [&str; 4] = [
+    r#"{"palette": {"kind": "auto", "count": 16}, "saturation": 35, "contrast": -20, "brightness": 7.5}"#,
+    r#"{"resize": {"width": 120, "height": null}, "grayscale": true, "contrast": 40, "upscale": 3}"#,
+    r#"{"resize": {"width": null, "height": 400}, "palette": {"kind": "auto", "count": 256}, "method": {"kind": "bayer", "x": 8, "y": 8}}"#,
+    r#"{"recolor": [[20, 10, 60, 90], [255, 230, 180, 255]], "saturation": -100}"#,
+];
+
+/// Covers the pixels, the PNG file, and the GIF file.
+fn recipe_checksum(source: &Image, changes: &str) -> (String, u32) {
+    let mut json: Value = serde_json::from_str(&Recipe::default().to_json()).unwrap();
+    let changes: Value = serde_json::from_str(changes).unwrap();
+    for (key, value) in changes.as_object().unwrap() {
+        json[key] = value.clone();
+    }
+    let json = json.to_string();
+    let recipe = Recipe::from_json(&json).unwrap();
+    let output = recipe.render(source, 0).unwrap();
+    let mut bytes = output.rgba();
+    bytes.extend(
+        output
+            .to_png(recipe.upscale, PngCompression::Default)
+            .unwrap(),
+    );
+    bytes.extend(output.to_gif(recipe.upscale).unwrap());
+    (format!("recipe {json}"), checksum(&bytes))
 }
 
 fn main() {
@@ -61,7 +91,7 @@ fn main() {
         ));
     }
 
-    let mut lines = Vec::new();
+    let mut results = Map::new();
     for (kind, gray, colors) in [
         ("gray", true, vec![[0; 3], [90; 3], [255; 3]]),
         (
@@ -78,8 +108,13 @@ fn main() {
             let indices = plan.dither(&source, WIDTH, HEIGHT);
             let mut out = vec![0; source.len()];
             composite(&indices, &source, &rgba, &mut out);
-            lines.push(format!("  \"{kind} {name}\": {}", checksum(&out)));
+            results.insert(format!("{kind} {name}"), checksum(&out).into());
         }
     }
-    println!("{{\n{}\n}}", lines.join(",\n"));
+    let source = Image::new(WIDTH, HEIGHT, image(false)).unwrap();
+    for changes in RECIPES {
+        let (name, checksum) = recipe_checksum(&source, changes);
+        results.insert(name, checksum.into());
+    }
+    println!("{}", Value::Object(results));
 }

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// Each test file is compiled with its own copy and uses only parts of it.
+#![allow(dead_code)]
+
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};

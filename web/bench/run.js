@@ -46,7 +46,7 @@ for (const name of names.length ? names : ["chromium", "firefox"]) {
   try {
     const page = await browser.newPage();
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
-    const { failed, results, error } = await page.evaluate(
+    const { failed, results, stages, error } = await page.evaluate(
       (data) =>
         new Promise((resolve) => {
           const worker = new Worker("/bench/worker.js", { type: "module" });
@@ -65,6 +65,8 @@ for (const name of names.length ? names : ["chromium", "firefox"]) {
       console.log(`Different: ${failed.join(", ")}`);
     }
     console.table(results);
+    console.log("Other stages at 1920x1080, median ms");
+    console.table(stages);
   } finally {
     await browser.close();
   }

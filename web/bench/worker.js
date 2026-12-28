@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import init, { Method, Renderer } from "../src/wasm/grainwright_wasm.js";
+import init, { Method, Picture, Renderer } from "../src/wasm/grainwright_wasm.js";
 
 const BLACK_WHITE = [0, 0, 0, 255, 255, 255];
 const SIXTEEN_COLORS = Array.from({ length: 48 }, (_, i) => (i * 89 + 31) % 256);
@@ -19,6 +19,24 @@ function render(renderer, palette, spec, strength, gray, rowsPerStep) {
   m.free();
   while (!renderer.step(rowsPerStep));
   return renderer.pixels();
+}
+
+function checksum(...parts) {
+  let hash = 0x811c9dc5;
+  for (const bytes of parts) {
+    for (const byte of bytes) hash = Math.imul(hash ^ byte, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+// Runs the whole pipeline, writes both file types, and opens the PNG again.
+function verifyRecipe(source, json, expected) {
+  const { upscale } = JSON.parse(json);
+  const output = source.render(json, 0);
+  const pixels = output.pixels();
+  const png = output.png(upscale, "default");
+  if (checksum(pixels, png, output.gif(upscale)) !== expected) return false;
+  return checksum(Picture.open(output.png(1, "best"), true).pixels()) === checksum(pixels);
 }
 
 // The same image and checksum as examples/checksums.rs in grainwright-core.
@@ -43,14 +61,17 @@ function verify(expected) {
     gray: [0, 0, 0, 90, 90, 90, 255, 255, 255],
     color: [0, 0, 0, 200, 30, 40, 20, 180, 60, 240, 240, 200],
   };
+  const picture = Picture.fromPixels(image(false), width, height);
   const failed = [];
-  for (const [name, checksum] of Object.entries(expected)) {
+  for (const [name, wanted] of Object.entries(expected)) {
     const kind = name.slice(0, name.indexOf(" "));
     const spec = name.slice(kind.length + 1);
+    if (kind === "recipe") {
+      if (!verifyRecipe(picture, spec, wanted)) failed.push(name);
+      continue;
+    }
     const pixels = render(renderers[kind], palettes[kind], spec, 0.8, kind === "gray", 7);
-    let hash = 0x811c9dc5;
-    for (const byte of pixels) hash = Math.imul(hash ^ byte, 0x01000193);
-    if (hash >>> 0 !== checksum) failed.push(name);
+    if (checksum(pixels) !== wanted) failed.push(name);
   }
   return failed;
 }
@@ -100,12 +121,63 @@ function measure(size, runs) {
   return results;
 }
 
+const DEFAULTS = {
+  version: 1,
+  resize: { width: null, height: null },
+  grayscale: false,
+  saturation: 0,
+  contrast: 0,
+  brightness: 0,
+  palette: { kind: "fixed", colors: [[0, 0, 0], [200, 30, 40], [20, 180, 60], [240, 240, 200]] },
+  recolor: null,
+  method: { kind: "bayer", x: 8, y: 8 },
+  strength: 1,
+  upscale: 1,
+};
+
+// The other stages, for one image of 1920x1080. Rows that render include
+// adjusting and dithering, so compare them with the first.
+async function measureStages() {
+  const pixels = photo(1920, 1080, false);
+  const picture = Picture.fromPixels(pixels, 1920, 1080);
+  const canvas = new OffscreenCanvas(1920, 1080);
+  const image = new ImageData(new Uint8ClampedArray(pixels.buffer), 1920, 1080);
+  canvas.getContext("2d").putImageData(image, 0, 0);
+  const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 });
+  const jpeg = new Uint8Array(await blob.arrayBuffer());
+  const time = (work, runs = 5) => {
+    const times = [];
+    for (let i = 0; i <= runs; i++) {
+      const start = performance.now();
+      work()?.free?.();
+      times.push(performance.now() - start);
+    }
+    // The first run includes compiling.
+    return Math.round(times.slice(1).sort((a, b) => a - b)[runs >> 1]);
+  };
+  const render = (changes) => () => picture.render(JSON.stringify({ ...DEFAULTS, ...changes }), 0);
+  const output = render({})();
+  const png = output.png(1, "default");
+  return {
+    "render, 4 colors": time(render({})),
+    "with saturation": time(render({ saturation: 30 })),
+    "with contrast": time(render({ contrast: 30 })),
+    "with automatic palette of 16": time(render({ palette: { kind: "auto", count: 16 } })),
+    "with resize to half": time(render({ resize: { width: 960, height: null } })),
+    "write PNG": time(() => void output.png(1, "default")),
+    "write PNG, best": time(() => void output.png(1, "best")),
+    "write GIF": time(() => void output.gif(1)),
+    "open PNG": time(() => Picture.open(png, true)),
+    "open JPEG": time(() => Picture.open(jpeg, true)),
+  };
+}
+
 self.onmessage = async ({ data }) => {
   try {
     await init();
     const failed = verify(data.checksums);
     const results = [...measure([1920, 1080], 9), ...measure([4000, 3000], 3)];
-    self.postMessage({ failed, results });
+    self.postMessage({ failed, results, stages: await measureStages() });
   } catch (error) {
     self.postMessage({ error: String(error) });
   }

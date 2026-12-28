@@ -145,7 +145,7 @@ fn invalid_numbers_are_rejected() {
     let error = Plan::new(gray_palette(), &bayer, f32::NAN, true).unwrap_err();
     assert_eq!(
         (error.code, error.field),
-        (ErrorCode::InvalidRecipe, "strength")
+        (ErrorCode::InvalidRecipe, Some("strength"))
     );
     let range = RandomRange::Uniform {
         min: f32::NEG_INFINITY,

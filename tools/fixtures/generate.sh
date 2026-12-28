@@ -29,6 +29,26 @@ while IFS=$'\t' read -r name input palette recolor strength method; do
     count=$((count + 1))
 done <"$fixtures/cases.tsv"
 
+while IFS=$'\t' read -r file inputs palette extra method animation _; do
+    [[ $file == \#* ]] && continue
+    options=(--palette "${palette//,/ }")
+    if [[ $extra != - ]]; then
+        read -ra words <<<"$extra"
+        # A list of colors needs spaces inside one argument.
+        options+=("${words[@]//,/ }")
+    fi
+    if [[ $animation != - ]]; then
+        read -r fps plays <<<"$animation"
+        options+=("--fps=$fps" "--loop=$plays")
+    fi
+    for input in ${inputs//,/ }; do
+        options+=(-i "$fixtures/input/$input.png")
+    done
+    read -ra command <<<"$method"
+    "$work/didder-bin" "${options[@]}" -o "$fixtures/output/$file" "${command[@]}"
+    count=$((count + 1))
+done <"$fixtures/pipeline.tsv"
+
 {
     echo "didder $commit"
     (cd "$work/didder" && go list -m \

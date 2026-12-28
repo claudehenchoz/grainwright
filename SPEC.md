@@ -1,6 +1,6 @@
 # Grainwright specification (engine and session)
 
-Status: draft 4, 2026-12-28. Milestones 1 and 2 are done.
+Status: draft 4, 2026-12-28. Milestones 1 to 3 are done.
 
 This document covers everything below the visual interface: image import, the processing pipeline, dithering, undo history, scheduling, and export. Layout, controls, and visual design are in [DESIGN.md](DESIGN.md). Section 10 defines the API that the UI is built on.
 
@@ -313,6 +313,7 @@ These come from reading upstream's source. The rows marked * were also confirmed
 | `Sierra2` * | Documented, but missing from the lookup table | Accepted |
 | Automatic palette with transparency | Transparent pixels count as black | Fully transparent pixels are ignored |
 | Palette size | No limit for PNG | 256 colors |
+| Upscaled animation without recolor * | Fails with an error | Works |
 | Animated GIF input | First frame only | Can be expanded into batch frames |
 | Unreadable file in a batch | Stops at that file | Skipped and reported when added |
 | Random seed | Go's generator, single-threaded | Position-based, same result with any chunking |
@@ -368,6 +369,10 @@ Measured on 2026-12-28 on a laptop with an Intel Core i7-1065G7, using `npm run 
 Safari's engine has not been measured yet.
 
 **Targets.** On this laptop, black and white at 1920x1080 should finish within 70 ms, and 16 colors within 300 ms. Later milestones must not make any case in the table clearly slower.
+
+**Other stages** at 1920x1080, in either browser: saturation adds about 100 ms, an automatic palette about 200 ms, and contrast or brightness under 20 ms. Writing a PNG or GIF takes 55 to 75 ms, and opening a PNG or JPEG under 30 ms.
+
+**Download.** The engine is about 520 KB compressed, up from 26 KB before the file readers were added. The JPEG reader is the largest part. Building the readers for size saves only 5%.
 
 Large color images cannot be redrawn completely during a slider drag. This is why section 8.2 requires that finished rows appear at once and that newer requests interrupt older ones.
 
@@ -526,7 +531,7 @@ If the worker crashes, the session restarts it, reloads the current source, and 
 - **Animations** need every output frame to be the same size. Otherwise fail with `frame_size_mismatch` and list the frames that differ from the first. Never crop or stretch silently.
 - **Frame delay** is `max(1, round(100/fps))` hundredths of a second, as in didder. `fps` must be positive. GIF cannot represent every rate, and many viewers slow down delays below 2, so the UI should show the actual rate.
 - **Repeats:** write a loop count of 0 for endless, no loop extension for one play, and `plays - 1` for more.
-- Use one global color table with a fixed palette, and a table per frame with automatic palettes. If a frame has transparency, clear each frame before drawing the next.
+- The first frame's colors become the global color table. Frames with the same colors share it, and others, such as those with automatic palettes, get their own. Clear a frame before drawing the next one if that one has transparency.
 
 ## 11. Testing
 
