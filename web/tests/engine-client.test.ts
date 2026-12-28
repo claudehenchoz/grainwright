@@ -4,7 +4,7 @@ import { afterEach, expect, test } from "vitest";
 import { loadCore } from "../src/session/core";
 import { EngineClient, type RenderEvents } from "../src/session/engine-client";
 import type { AppError, Recipe, Request, Response, Start } from "../src/worker/protocol";
-import { pause, photo, same } from "./helpers";
+import { IMAGE, pause, photo, same } from "./helpers";
 
 const { module } = await loadCore();
 
@@ -83,7 +83,7 @@ function start(worker?: Worker) {
 /** The right pixels for a recipe, from an engine that did nothing else. */
 async function fresh(file: Blob, recipe: Recipe) {
   const { client, screen, render } = start();
-  await client.open(file, true);
+  await client.open(file, IMAGE);
   await render(recipe);
   return screen.canvas;
 }
@@ -106,7 +106,7 @@ function variation(i: number): Recipe {
 test("rapid edits never show an outdated result", { timeout: 60_000 }, async () => {
   const file = await photo(800, 600);
   const { client, screen, render } = start();
-  await client.open(file, true);
+  await client.open(file, IMAGE);
 
   for (const wait of [0, 4, 16, 40]) {
     for (let i = 0; i < 40; i++) {
@@ -125,7 +125,7 @@ test("rapid edits never show an outdated result", { timeout: 60_000 }, async () 
 
 test("a new edit interrupts a slow render", { timeout: 30_000 }, async ({ annotate }) => {
   const { client, screen, render } = start();
-  await client.open(await photo(4000, 3000), true);
+  await client.open(await photo(4000, 3000), IMAGE);
   const slow: Recipe = { ...DEFAULT, strength: 0.9 };
   const before = performance.now();
   await render(slow);
@@ -155,7 +155,7 @@ test("only affected stages run again", async () => {
     await render(recipe);
     durations.push(performance.now() - from);
   };
-  await client.open(await photo(1600, 1200), true);
+  await client.open(await photo(1600, 1200), IMAGE);
   await timed({ ...DEFAULT, saturation: 20, palette: { kind: "auto", count: 4 } });
   const recolor: Recipe["recolor"] = [[1, 2, 3, 255], [40, 50, 60, 255], [70, 80, 90, 255], [9, 9, 9, 255]];
   await timed({ ...DEFAULT, saturation: 20, palette: { kind: "auto", count: 4 }, recolor });
@@ -165,7 +165,7 @@ test("only affected stages run again", async () => {
 test("exports match the screen and do not disturb it", async () => {
   const file = await photo(500, 400);
   const { client, screen, render } = start();
-  await client.open(file, true);
+  await client.open(file, IMAGE);
   render(variation(1)).catch(() => {});
   const png = client.export(DEFAULT, { format: "png", compression: "default" });
   const last = render(variation(4));
@@ -185,7 +185,7 @@ test("exports match the screen and do not disturb it", async () => {
 
 test("an export can be cancelled", async () => {
   const { client, screen, render } = start();
-  await client.open(await photo(3000, 2000), true);
+  await client.open(await photo(3000, 2000), IMAGE);
   const controller = new AbortController();
   const options = { format: "png", compression: "best" } as const;
   const exported = client.export(DEFAULT, options, { signal: controller.signal });
@@ -199,22 +199,22 @@ test("bad input is reported and leaves the engine usable", async () => {
   const file = await photo(120, 90);
   const { client, screen, render } = start();
   const text = new Blob(["not an image"]);
-  await expect(client.open(text, true)).rejects.toMatchObject({ code: "unsupported_format" });
+  await expect(client.open(text, IMAGE)).rejects.toMatchObject({ code: "unsupported_format" });
 
-  expect(await client.open(file, true)).toEqual({ width: 120, height: 90, animationFrames: 1 });
+  expect(await client.open(file, IMAGE)).toEqual({ width: 120, height: 90, delays: [] });
   await expect(render({ ...DEFAULT, contrast: 500 })).rejects.toMatchObject({
     code: "invalid_recipe",
     field: "contrast",
   });
-  await expect(client.open(text, true)).rejects.toMatchObject({ code: "unsupported_format" });
+  await expect(client.open(text, IMAGE)).rejects.toMatchObject({ code: "unsupported_format" });
   await render(DEFAULT);
   expect(same(screen.canvas, await fresh(file, DEFAULT))).toBe(true);
 });
 
 test("opening another image cancels the first", async () => {
   const { client, screen, render } = start();
-  const first = client.open(await photo(2000, 1500), true);
-  const second = client.open(await photo(64, 48, 2), true);
+  const first = client.open(await photo(2000, 1500), IMAGE);
+  const second = client.open(await photo(64, 48, 2), IMAGE);
   await expect(first).rejects.toMatchObject({ code: "cancelled" });
   expect(await second).toMatchObject({ width: 64, height: 48 });
   await render(DEFAULT);
@@ -238,17 +238,17 @@ test("a replaced image that still opened is undone if the next one fails", async
   const worker = new FakeWorker();
   const { client } = start(worker as unknown as Worker);
   const [a, b, bad] = [new Blob(["a"]), new Blob(["b"]), new Blob(["bad"])];
-  const opened = { type: "opened", width: 1, height: 1, animationFrames: 1 } as const;
-  const openA = client.open(a, false);
+  const opened = { type: "opened", width: 1, height: 1, delays: [] as number[] } as const;
+  const openA = client.open(a, IMAGE);
   worker.answer({ ...opened, id: 1 });
   await openA;
-  const openB = client.open(b, true);
-  const openBad = client.open(bad, true);
+  const openB = client.open(b, IMAGE);
+  const openBad = client.open(bad, IMAGE);
   await expect(openB).rejects.toMatchObject({ code: "cancelled" });
   worker.answer({ ...opened, id: 2 });
   worker.answer({ type: "error", id: 3, error: { code: "decode_failed", message: "" } });
   await expect(openBad).rejects.toMatchObject({ code: "decode_failed" });
-  expect(worker.sent.at(-1)).toMatchObject({ type: "open", file: a, applyExif: false });
+  expect(worker.sent.at(-1)).toMatchObject({ type: "open", file: a, image: IMAGE });
 });
 
 test("messages about older renders are dropped", () => {
@@ -272,7 +272,7 @@ test("a crash rejects everything that is waiting", async () => {
   const { client, render } = start(new Worker(url));
   const crashed = { code: "engine_crashed" };
   const rendered = expect(render(DEFAULT)).rejects.toMatchObject(crashed);
-  await expect(client.open(new Blob(), true)).rejects.toMatchObject(crashed);
+  await expect(client.open(new Blob(), IMAGE)).rejects.toMatchObject(crashed);
   await rendered;
-  await expect(client.open(new Blob(), true)).rejects.toMatchObject(crashed);
+  await expect(client.open(new Blob(), IMAGE)).rejects.toMatchObject(crashed);
 });

@@ -33,7 +33,7 @@ fn contents(file: &[u8]) -> Contents {
         .unwrap()
         .map(Result::unwrap)
         .collect();
-    assert_eq!(decode(file, true).unwrap().animation_frames, frames.len());
+    assert_eq!(decode(file, true).unwrap().animation_frames(), frames.len());
     let first: &Image = &frames[0].image;
     Contents {
         size: (first.width(), first.height()),

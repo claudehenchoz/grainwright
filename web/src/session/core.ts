@@ -30,6 +30,11 @@ export type Core = {
   /** Reads a matrix in didder's format. Throws an `AppError`. */
   parseMatrix(kind: "ordered", json: string): { matrix: number[][]; max: number };
   parseMatrix(kind: "diffusion", json: string): number[][];
+  /**
+   * How long an animation really shows each frame, in hundredths of a second.
+   * GIF cannot represent every rate. Throws an `AppError`.
+   */
+  frameDelay(fps: number): number;
 };
 
 let loading: Promise<Core> | null = null;
@@ -71,6 +76,7 @@ async function load(): Promise<Core> {
       wasm.checkMatrix(kind, json);
       return JSON.parse(json);
     },
+    frameDelay: wasm.frameDelay,
   };
 }
 

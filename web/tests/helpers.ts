@@ -18,3 +18,6 @@ export async function photo(width: number, height: number, seed = 1): Promise<Bl
   canvas.getContext("2d")!.putImageData(image, 0, 0);
   return canvas.convertToBlob({ type: "image/png" });
 }
+
+/** For opening a file directly in a worker. */
+export const IMAGE = { id: "test", animationFrame: 0, applyExif: true };

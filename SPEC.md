@@ -1,6 +1,6 @@
 # Grainwright specification (engine and session)
 
-Status: draft 4, 2026-12-28. Milestones 1 to 5 are done.
+Status: draft 4, 2026-12-28. Milestones 1 to 6 are done.
 
 This document covers everything below the visual interface: image import, the processing pipeline, dithering, undo history, scheduling, and export. Layout, controls, and visual design are in [DESIGN.md](DESIGN.md). Section 10 defines the API that the UI is built on.
 
@@ -388,7 +388,7 @@ Writing a PNG or GIF takes 34 to 67 ms, and opening a PNG or JPEG under 40 ms.
 
 **Response to edits.** When an edit replaces a 12 megapixel render that takes over a second, its first rows arrive after about 15 ms.
 
-**Download.** The engine is about 540 KB compressed, up from 26 KB before the file readers were added. The JPEG reader is the largest part. Building the readers for size saves only 5%.
+**Download.** The engine is about 550 KB compressed, up from 26 KB before the file readers were added. The JPEG reader is the largest part. Building the readers for size saves only 5%.
 
 Large color images cannot be redrawn completely during a slider drag. This is why section 8.2 requires that finished rows appear at once and that newer requests interrupt older ones.
 
@@ -414,18 +414,21 @@ The whole recipe is applied, not only the dithering method, so all frames get th
 - The selected frame always shows the draft, whichever frame that is. This lets the user check the settings on several frames before applying them. Other frames are considered to have the applied recipe, or none if nothing has been applied yet.
 - Changing the draft after applying does not affect other frames until the user applies again. `needsApply` is true whenever the draft differs from the applied recipe.
 - Frames added after applying use the applied recipe.
-- Applying, adding, removing, and reordering are one undoable action each. Undoing an apply restores the previous applied recipe.
-- The last frame cannot be removed; leave the batch instead. If the selected frame disappears, including through undo, select the nearest remaining one.
+- Applying, adding, removing, and reordering are one undoable action each. Undoing an apply restores the previous applied recipe. Each of them also records an active preview.
+- The last frame cannot be removed; leave the batch instead. If the selected frame disappears, including through undo, select the nearest remaining one. Moving several frames puts them next to each other.
 - **Resize** uses the recipe's width and height for every frame. If only one is set, each frame keeps its own aspect ratio.
-- **Animated GIFs:** adding one to a batch expands it into its frames, fully composited and with their original delays. Starting a batch from an open animated GIF does the same. All frames share one stored file.
+- **Animated GIFs:** adding one to a batch expands it into its frames, fully composited and with their original delays. Starting a batch from an open animated GIF does the same. All frames share one stored file. A frame that is kept when leaving a batch stays a single frame if a batch is started again.
 
 ### 9.3 Background rendering
 
-- Use a pool of up to `min(4, hardwareConcurrency - 1)` workers, and at least 1. Each works on whole frames and needs no shared memory. The selected frame always has priority.
-- Limit how many frames are in progress so that decoded images do not exceed about 1 GB in total. Large frames may have to run one at a time.
+- The selected frame has a worker of its own, so nothing in the background delays it. Everything else uses a pool of up to `min(4, hardwareConcurrency - 1)` workers, and at least 1: reading files, applying, thumbnails, and writing files. Each works on whole frames and needs no shared memory. Exports and thumbnails go before background rendering. An animated GIF is written by one more worker.
+- The frames of a GIF build on each other. Each worker therefore keeps its place in the file and continues from there, instead of starting over for every frame.
+- Limit how many frames are in progress so that decoded images do not exceed about 1 GB in total. Large frames may have to run one at a time. Engine memory never shrinks, so replace a pool worker that has grown beyond 256 MB.
 - Keep finished results as palette indices, in a cache of up to 512 MB that drops the least recently used first. Dropped frames are rendered again when needed.
 - Applying again, or undoing, cancels work that is no longer needed.
-- If a frame fails, report it and continue with the others.
+- If a frame fails, report it and continue with the others. If it crashes a worker, try it once more in a new one. Applying again tries failed frames again, even if the settings are the same.
+
+With 8 frames of 1920x1080 and 4 colors on the laptop in section 8.4, applying takes about 0.5 seconds with 4 workers and 1.4 seconds with one. Writing a ZIP takes under 0.1 seconds, and an animated GIF about 0.5 seconds. With 1,000 frames, an edit takes up to 10 ms on the main thread.
 
 ## 10. API for the UI
 
@@ -451,7 +454,8 @@ interface Session {
 
   // Views that are not part of the document
   renderSource(frameId?: string): Promise<ImageData>;     // after resize, before adjustments
-  renderThumbnail(frameId: string, maxSize: number): Promise<ImageData>;  // source, not dithered
+  // The source, not dithered, and never enlarged.
+  renderThumbnail(frameId: string, maxSize: number, signal?: AbortSignal): Promise<ImageData>;
   renderRamp(options: RampOptions): Promise<ImageData>;   // tone strip
 
   // Edit
@@ -483,6 +487,7 @@ type Core = {
   parsePalette(text: string, allowAlpha: boolean): RGBA[];   // throws an AppError
   parseMatrix(kind: "ordered" | "diffusion", json: string);  // throws an AppError
   checkRecipe(recipe: Recipe, size: { width: number; height: number });
+  frameDelay(fps: number): number;          // what a GIF really uses, in 1/100 s
 };
 
 // Left-to-right black-to-white ramp, linear in sRGB values, sent through stages 7 and 8.
@@ -493,7 +498,7 @@ type RampOptions = {
 };
 
 type OpenResult = {
-  opened: number;                           // images or frames added
+  opened: number;                           // images or frames added; all frames of a new batch
   notOpened: File[];                        // extra files ignored in single mode
   animationFrames: number;                  // frames in the opened GIF; otherwise 1
   failed: { name: string; error: AppError }[];
@@ -506,6 +511,7 @@ type SessionState = {
   selectedFrameId: string | null;           // batch mode only
   needsApply: boolean;                      // batch mode only; otherwise false
   frameStatus: Record<string, "unapplied" | "queued" | "done" | "error">;
+  frameErrors: Record<string, AppError>;    // why frames failed
   sourceSize: { width: number; height: number } | null;
   outputSize: { width: number; height: number } | null;   // before upscale
   resolvedPalette: RGB[] | null;
@@ -531,7 +537,10 @@ type BatchExportOptions =
       timing: { fps: number } | "source";   // "source" needs an original delay on every frame
       plays: number };                      // 0 repeats forever; n plays n times
 
-type AppError = { code: ErrorCode; field?: string; message: string };
+type AppError = {
+  code: ErrorCode; field?: string; message: string;
+  frames?: string[];                        // the frames that a batch export failed on
+};
 
 type ErrorCode =
   | "unsupported_format" | "decode_failed" | "image_too_large"
@@ -542,7 +551,7 @@ type ErrorCode =
   | "gif_palette_full" | "out_of_memory" | "engine_crashed";
 ```
 
-`sourceSize`, `outputSize`, `resolvedPalette`, and `grayscaleActive` describe the selected frame in a batch. Calling a batch method in single mode, or `startBatch` in batch mode, is a programming error and throws. A patch replaces whole top-level fields; nested objects are not merged. Edits made before an image is open are recorded normally and apply once one is opened. An import that is replaced by a newer one is rejected with `cancelled`, and so are cancelled exports. Files that cannot be read do not reject; they are listed in `failed`.
+`sourceSize`, `outputSize`, `resolvedPalette`, and `grayscaleActive` describe the selected frame in a batch. Calling a batch method in single mode, or `startBatch` in batch mode, is a programming error and throws, as does an unknown frame ID or removing the last frame. A batch import that is still running when the user leaves the batch is rejected with `cancelled`. A patch replaces whole top-level fields; nested objects are not merged. Edits made before an image is open are recorded normally and apply once one is opened. An import that is replaced by a newer one is rejected with `cancelled`, and so are cancelled exports. Files that cannot be read do not reject; they are listed in `failed`.
 
 The engine is compiled once and shared between the workers and the main thread. The main thread uses it only for short checks, such as whether a recipe is valid, which takes about 3 ms per edit.
 
@@ -557,10 +566,10 @@ If the worker crashes, the session restarts it, reloads the current source, and 
 
 **Batch export**
 
-- Every frame uses the applied recipe. If `needsApply` is true, fail with `batch_not_applied`, so that nobody exports settings that they did not mean to use.
+- Every frame uses the applied recipe. If `needsApply` is true, which includes an active preview, fail with `batch_not_applied`, so that nobody exports settings that they did not mean to use.
 - Frames are rendered, encoded, and released one at a time where possible. The user can cancel. If any frame fails, the export fails and names it; no partial file is produced.
-- **Files** are returned as an uncompressed ZIP in frame order. Each file keeps its original base name with the new extension. Frames from an animated GIF add a frame number, such as `cat-001.png`. Remove path separators and control characters from names, and add ` (2)`, ` (3)`, and so on to duplicates, ignoring case. Fail with `export_too_large` above 65,535 files or 4 GB.
-- **Animations** need every output frame to be the same size. Otherwise fail with `frame_size_mismatch` and list the frames that differ from the first. Never crop or stretch silently.
+- **Files** are returned as an uncompressed ZIP in frame order. Each file keeps its original base name with the new extension. Frames from an animated GIF add a frame number, such as `cat-001.png`. Replace path separators, control characters, and other characters that some systems do not allow with `_`, and add ` (2)`, ` (3)`, and so on to duplicates, ignoring case. Fail with `export_too_large` above 65,535 files or 4 GB.
+- **Animations** need every output frame to be the same size. Otherwise fail with `frame_size_mismatch` and list the frames that differ from the first, before rendering any. Never crop or stretch silently.
 - **Frame delay** is `max(1, round(100/fps))` hundredths of a second, as in didder. `fps` must be positive. GIF cannot represent every rate, and many viewers slow down delays below 2, so the UI should show the actual rate.
 - **Repeats:** write a loop count of 0 for endless, no loop extension for one play, and `plays - 1` for more.
 - The first frame's colors become the global color table. Frames with the same colors share it, and others, such as those with automatic palettes, get their own. Clear a frame before drawing the next one if that one has transparency.
@@ -574,7 +583,7 @@ If the worker crashes, the session restarts it, reloads the current source, and 
 5. **Random noise.** Commit our own reference outputs, and check that a mid-gray image comes out close to the expected mix of black and white.
 6. **History.** Random sequences of actions, undo, and redo must always return to identical documents. Include a run with 100,000 entries.
 7. **Batch.** A frame rendered in a batch matches the same image rendered in single mode, except for `varyPerFrame` noise. The number of workers never changes the output. Cover undo of every batch action, export with unapplied settings, mismatched sizes, duplicate names, and a failing frame.
-8. **Browser tests** in Chromium, Firefox, and WebKit: file, paste, and URL import, a blocked URL, rapid edits with cancellation, a batch from start to both kinds of export, a check that opening several files does not start a batch, and a check that no unexpected network requests occur.
+8. **Browser tests** in Chromium, Firefox, and WebKit: file, paste, and URL import, a blocked URL, rapid edits with cancellation, a batch from start to both kinds of export, a check that opening several files does not start a batch, and a check that no unexpected network requests occur. Run test files one after the other: together they can heat up a laptop until it slows down so much that tests fail.
 
 ## 12. Milestones
 

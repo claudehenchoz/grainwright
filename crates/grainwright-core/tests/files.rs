@@ -46,7 +46,7 @@ fn opens_lossless_formats_exactly() {
     ] {
         let decoded = decode(&write(&dynamic(&translucent), format), true).unwrap();
         assert_eq!(decoded.image, translucent, "{format:?}");
-        assert_eq!(decoded.animation_frames, 1);
+        assert_eq!(decoded.animation_frames(), 1);
     }
     let gray = dynamic(&sample(|_| 255)).into_luma16();
     let decoded = decode(&write(&gray.into(), ImageFormat::Png), true)
@@ -148,7 +148,7 @@ fn rendered(image: &Image, colors: usize, alpha: impl Fn(usize) -> u8) -> Render
     let indices = (0..image.width() * image.height())
         .map(|i| (i * 11 % colors) as u8)
         .collect();
-    Rendered::new(image.clone(), indices, table)
+    Rendered::new(image, indices, table)
 }
 
 fn enlarge(rendered: &Rendered, n: usize) -> Vec<u8> {
@@ -264,7 +264,7 @@ fn gif_files_read_back_exactly() {
     for (i, image) in cases.iter().enumerate() {
         for upscale in [1, 2] {
             let back = decode(&image.to_gif(upscale).unwrap(), true).unwrap();
-            assert_eq!(back.animation_frames, 1);
+            assert_eq!(back.animation_frames(), 1);
             assert_same_visible(
                 &back.image,
                 &enlarge(image, upscale as usize),
@@ -298,7 +298,10 @@ fn animation_frames_do_not_show_through() {
     assert_eq!(error.code, ErrorCode::FrameSizeMismatch);
     let file = writer.finish();
 
-    assert_eq!(decode(&file, true).unwrap().animation_frames, frames.len());
+    assert_eq!(
+        decode(&file, true).unwrap().animation_frames(),
+        frames.len()
+    );
     let read: Vec<_> = decode_animation(&file)
         .unwrap()
         .map(Result::unwrap)
@@ -319,4 +322,38 @@ fn frame_delays() {
     for fps in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         assert_eq!(code(frame_delay(fps)), ErrorCode::InvalidRecipe);
     }
+}
+
+#[test]
+fn taken_apart_images_stay_the_same() {
+    let image = Image::new(4, 2, (0..32).map(|i| i as u8 * 8).collect()).unwrap();
+    for alpha in [|_| 255, |i: usize| (i * 30) as u8] {
+        let whole = rendered(&image, 3, alpha);
+        let copy = Rendered::from_parts(
+            whole.width(),
+            whole.height(),
+            whole.indices().to_vec(),
+            whole.alpha().map(<[u8]>::to_vec),
+            whole.colors().to_vec(),
+        );
+        assert_eq!(copy, whole);
+        assert_eq!(copy.rgba(), whole.rgba());
+        assert_eq!(copy.to_gif(2).unwrap(), whole.to_gif(2).unwrap());
+    }
+}
+
+#[test]
+fn delays_are_found_without_decoding() {
+    let image = Image::new(4, 2, vec![255; 32]).unwrap();
+    let frame = rendered(&image, 2, |_| 255);
+    let mut writer = AnimationWriter::new(&frame, 7, 0, 1).unwrap();
+    writer.push(&frame, 0).unwrap();
+    writer.push(&frame, 250).unwrap();
+    let file = writer.finish();
+    assert_eq!(decode(&file, true).unwrap().delays_cs, [7, 0, 250]);
+    let frames = decode_animation(file).unwrap();
+    let delays: Vec<u32> = frames.map(|f| f.unwrap().delay_cs).collect();
+    assert_eq!(delays, [7, 0, 250]);
+    let png = frame.to_png(1, PngCompression::Default).unwrap();
+    assert!(decode(&png, true).unwrap().delays_cs.is_empty());
 }

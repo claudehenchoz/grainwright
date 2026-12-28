@@ -6,7 +6,7 @@ import { createSession, type Session } from "../src/session/session";
 import type { Recipe, SessionState } from "../src/session/types";
 import avif from "./fixtures/small.avif?url";
 import type { Request, Start } from "../src/worker/protocol";
-import { pause, photo, same } from "./helpers";
+import { IMAGE, pause, photo, same } from "./helpers";
 
 const remote = inject("remote");
 const COLORS: Recipe["palette"] = {
@@ -89,7 +89,7 @@ async function fresh(session: Session, image: Blob, recipe: Recipe) {
     },
     session.core.module,
   );
-  await client.open(image, true);
+  await client.open(image, IMAGE);
   client.render(recipe);
   await finished;
   client.dispose();
@@ -266,13 +266,14 @@ test("opening resets only the size, and undo brings the old image back", async (
 
 test("a newer import replaces an unfinished one", async () => {
   const { session } = await start();
+  const [bigFile, smallFile] = [await file("big.png", 2000, 1500), await file("small.png", 40, 30)];
   await session.openFiles([await file("a.png")]);
   const slow = session.openUrl(`${remote}/slow.png`);
   // Editing still works while waiting for the network.
   session.apply({ contrast: 10 });
-  const big = session.openFiles([await file("big.png", 2000, 1500)]);
+  const big = session.openFiles([bigFile]);
   await expect(slow).rejects.toMatchObject({ code: "cancelled" });
-  const small = session.openFiles([await file("small.png", 40, 30)]);
+  const small = session.openFiles([smallFile]);
   await expect(big).rejects.toMatchObject({ code: "cancelled" });
   await small;
   await ready(session);

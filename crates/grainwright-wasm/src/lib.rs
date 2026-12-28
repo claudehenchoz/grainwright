@@ -19,15 +19,15 @@ fn js_error(error: core::Error) -> JsValue {
 #[wasm_bindgen]
 pub struct Engine {
     engine: core::Engine,
-    animation_frames: usize,
+    delays_cs: Vec<u32>,
     rows: Vec<u8>,
 }
 
 impl Engine {
-    fn new(image: core::Image, animation_frames: usize) -> Self {
+    fn new(image: core::Image, delays_cs: Vec<u32>) -> Self {
         Self {
             engine: core::Engine::new(image),
-            animation_frames,
+            delays_cs,
             rows: Vec::new(),
         }
     }
@@ -44,7 +44,7 @@ impl Engine {
     /// Opens an image file.
     pub fn open(file: &[u8], apply_exif: bool) -> Result<Self> {
         let decoded = core::decode(file, apply_exif).map_err(js_error)?;
-        Ok(Self::new(decoded.image, decoded.animation_frames))
+        Ok(Self::new(decoded.image, decoded.delays_cs))
     }
 
     /// Takes RGBA pixels, for files that only the browser can open.
@@ -54,7 +54,7 @@ impl Engine {
         assert_eq!(rgba.len(), width * height * 4, "image data size");
         Ok(Self::new(
             core::Image::new(width, height, rgba).map_err(js_error)?,
-            1,
+            Vec::new(),
         ))
     }
 
@@ -70,10 +70,11 @@ impl Engine {
         self.engine.source().height()
     }
 
-    /// Number of frames in an animated GIF, otherwise 1.
-    #[wasm_bindgen(getter, js_name = animationFrames)]
-    pub fn animation_frames(&self) -> usize {
-        self.animation_frames
+    /// How long each frame of a GIF is shown, in hundredths of a second. Empty
+    /// for other formats.
+    #[wasm_bindgen(js_name = delaysCs)]
+    pub fn delays_cs(&self) -> Vec<u32> {
+        self.delays_cs.clone()
     }
 
     /// Copies the RGBA pixels after resizing and before any other change.
@@ -108,6 +109,12 @@ impl Engine {
         std::mem::take(&mut self.rows)
     }
 
+    /// Forgets the rows finished since the last call.
+    #[wasm_bindgen(js_name = dropRows)]
+    pub fn drop_rows(&mut self) {
+        self.rows.clear();
+    }
+
     /// Width of the output before upscaling.
     #[wasm_bindgen(getter, js_name = outputWidth)]
     pub fn output_width(&self) -> usize {
@@ -129,16 +136,15 @@ impl Engine {
             .to_vec()
     }
 
+    /// Copies the finished image.
+    pub fn rendered(&mut self) -> Rendered {
+        Rendered(self.export(Clone::clone))
+    }
+
     /// Writes the finished image as PNG. `compression` is `default`, `none`,
     /// `fast`, or `best`.
     pub fn png(&mut self, upscale: u32, compression: &str) -> Result<Vec<u8>> {
-        let compression = match compression {
-            "none" => core::PngCompression::None,
-            "fast" => core::PngCompression::Fast,
-            "best" => core::PngCompression::Best,
-            _ => core::PngCompression::Default,
-        };
-        self.export(|r| r.to_png(upscale, compression))
+        self.export(|r| r.to_png(upscale, png_compression(compression)))
             .map_err(js_error)
     }
 
@@ -146,6 +152,145 @@ impl Engine {
     pub fn gif(&mut self, upscale: u32) -> Result<Vec<u8>> {
         self.export(|r| r.to_gif(upscale)).map_err(js_error)
     }
+}
+
+fn png_compression(name: &str) -> core::PngCompression {
+    match name {
+        "none" => core::PngCompression::None,
+        "fast" => core::PngCompression::Fast,
+        "best" => core::PngCompression::Best,
+        _ => core::PngCompression::Default,
+    }
+}
+
+/// A finished image as palette indices. It can be taken apart to send it to
+/// another worker.
+#[wasm_bindgen]
+pub struct Rendered(core::Rendered);
+
+#[wasm_bindgen]
+impl Rendered {
+    /// Puts together an image that was taken apart. `alpha` is empty if every
+    /// pixel is opaque, and `colors` has 4 bytes each.
+    #[wasm_bindgen(constructor)]
+    pub fn new(width: usize, indices: Vec<u8>, alpha: Vec<u8>, colors: &[u8]) -> Self {
+        let height = indices.len() / width;
+        let alpha = (!alpha.is_empty()).then_some(alpha);
+        let colors = colors.as_chunks().0.to_vec();
+        Self(core::Rendered::from_parts(
+            width, height, indices, alpha, colors,
+        ))
+    }
+
+    /// Width before upscaling.
+    #[wasm_bindgen(getter)]
+    pub fn width(&self) -> usize {
+        self.0.width()
+    }
+
+    /// One byte for each pixel.
+    pub fn indices(&self) -> Vec<u8> {
+        self.0.indices().to_vec()
+    }
+
+    /// One byte for each pixel, or empty if all are opaque.
+    pub fn alpha(&self) -> Vec<u8> {
+        self.0.alpha().unwrap_or_default().to_vec()
+    }
+
+    /// 4 bytes for each color.
+    pub fn colors(&self) -> Vec<u8> {
+        self.0.colors().as_flattened().to_vec()
+    }
+
+    /// The finished RGBA pixels before upscaling.
+    pub fn rgba(&self) -> Vec<u8> {
+        self.0.rgba()
+    }
+
+    /// Writes a PNG file. `compression` is `default`, `none`, `fast`, or `best`.
+    pub fn png(&self, upscale: u32, compression: &str) -> Result<Vec<u8>> {
+        self.0
+            .to_png(upscale, png_compression(compression))
+            .map_err(js_error)
+    }
+
+    /// Writes a GIF file with one frame.
+    pub fn gif(&self, upscale: u32) -> Result<Vec<u8>> {
+        self.0.to_gif(upscale).map_err(js_error)
+    }
+}
+
+/// Reads the frames of a GIF in order.
+#[wasm_bindgen]
+pub struct AnimationReader {
+    frames: Box<dyn Iterator<Item = std::result::Result<core::AnimationFrame, core::Error>>>,
+}
+
+#[wasm_bindgen]
+impl AnimationReader {
+    /// Starts before the first frame.
+    #[wasm_bindgen(constructor)]
+    pub fn new(file: Vec<u8>) -> Result<Self> {
+        let frames = Box::new(core::decode_animation(file).map_err(js_error)?);
+        Ok(Self { frames })
+    }
+
+    /// Goes to the next frame without opening it.
+    pub fn skip(&mut self) -> Result<()> {
+        self.next_frame().map(|_| ())
+    }
+
+    /// Opens the next frame.
+    pub fn open(&mut self) -> Result<Engine> {
+        Ok(Engine::new(self.next_frame()?.image, Vec::new()))
+    }
+
+    fn next_frame(&mut self) -> Result<core::AnimationFrame> {
+        let missing = || core::Error::new(core::ErrorCode::DecodeFailed, "This frame is missing.");
+        self.frames
+            .next()
+            .unwrap_or_else(|| Err(missing()))
+            .map_err(js_error)
+    }
+}
+
+/// Writes an animated GIF one frame at a time.
+#[wasm_bindgen]
+pub struct AnimationWriter(core::AnimationWriter);
+
+#[wasm_bindgen]
+impl AnimationWriter {
+    /// Starts an animation, which is played `plays` times, or forever if 0.
+    /// Delays are in hundredths of a second.
+    #[wasm_bindgen(constructor)]
+    pub fn new(first: &Rendered, delay_cs: u16, plays: u16, upscale: u32) -> Result<Self> {
+        core::AnimationWriter::new(&first.0, delay_cs, plays, upscale)
+            .map(Self)
+            .map_err(js_error)
+    }
+
+    /// Adds a frame, which must have the same size as the first.
+    pub fn push(&mut self, frame: &Rendered, delay_cs: u16) -> Result<()> {
+        self.0.push(&frame.0, delay_cs).map_err(js_error)
+    }
+
+    /// Completes the file.
+    pub fn finish(self) -> Vec<u8> {
+        self.0.finish()
+    }
+}
+
+/// GIF delay for a frame rate, in hundredths of a second.
+#[wasm_bindgen(js_name = frameDelay)]
+pub fn frame_delay(fps: f64) -> Result<u16> {
+    core::frame_delay(fps).map_err(js_error)
+}
+
+/// The checksum used in ZIP files.
+#[wasm_bindgen]
+pub fn crc32(bytes: &[u8]) -> u32 {
+    crc32fast::hash(bytes)
 }
 
 /// The default recipe as JSON.

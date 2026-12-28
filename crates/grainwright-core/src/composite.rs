@@ -17,10 +17,14 @@ pub fn composite(indices: &[u8], source: &[u8], colors: &[Rgba], out: &mut [u8])
     let (source, _) = source.as_chunks::<4>();
     let (out, _) = out.as_chunks_mut::<4>();
     for ((&index, src), dst) in indices.iter().zip(source).zip(out) {
-        let [r, g, b, a] = colors[usize::from(index)];
-        let alpha = ((u32::from(src[3]) * u32::from(a) + 127) / 255) as u8;
-        *dst = if alpha == 0 { [0; 4] } else { [r, g, b, alpha] };
+        *dst = blend(colors[usize::from(index)], src[3]);
     }
+}
+
+/// Combines a color with the alpha of the source pixel.
+pub(crate) fn blend([r, g, b, a]: Rgba, source_alpha: u8) -> Rgba {
+    let alpha = ((u32::from(source_alpha) * u32::from(a) + 127) / 255) as u8;
+    if alpha == 0 { [0; 4] } else { [r, g, b, alpha] }
 }
 
 #[cfg(test)]

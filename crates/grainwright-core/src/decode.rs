@@ -16,8 +16,16 @@ const MAX_ALLOC: u64 = 1 << 30;
 pub struct Decoded {
     /// The image, or the first frame of an animation.
     pub image: Image,
+    /// How long each frame of a GIF is shown, in hundredths of a second. Empty
+    /// for other formats.
+    pub delays_cs: Vec<u32>,
+}
+
+impl Decoded {
     /// Number of frames in an animated GIF, otherwise 1.
-    pub animation_frames: usize,
+    pub fn animation_frames(&self) -> usize {
+        self.delays_cs.len().max(1)
+    }
 }
 
 /// Opens a PNG, JPEG, GIF, BMP, TIFF, or WebP file. The format is detected from
@@ -39,13 +47,13 @@ pub fn decode(bytes: &[u8], apply_exif: bool) -> Result<Decoded, Error> {
     if let Some(orientation) = orientation {
         image.apply_orientation(orientation);
     }
-    let animation_frames = match format {
-        Some(::image::ImageFormat::Gif) => count_frames(bytes),
-        _ => 1,
+    let delays_cs = match format {
+        Some(::image::ImageFormat::Gif) => frame_delays(bytes),
+        _ => Vec::new(),
     };
     Ok(Decoded {
         image: from_rgba(image.into_rgba8())?,
-        animation_frames,
+        delays_cs,
     })
 }
 
@@ -59,9 +67,9 @@ pub struct AnimationFrame {
 }
 
 /// Reads the frames of a GIF in order, one at a time.
-pub fn decode_animation(
-    bytes: &[u8],
-) -> Result<impl Iterator<Item = Result<AnimationFrame, Error>> + '_, Error> {
+pub fn decode_animation<'a>(
+    bytes: impl AsRef<[u8]> + 'a,
+) -> Result<impl Iterator<Item = Result<AnimationFrame, Error>> + 'a, Error> {
     let decoder = GifDecoder::new(Cursor::new(bytes)).map_err(failed)?;
     let (width, height) = decoder.dimensions();
     check_size(width as usize, height as usize)?;
@@ -76,18 +84,18 @@ pub fn decode_animation(
     }))
 }
 
-/// Counts frames without decoding their pixels. Stops at the first damaged one.
-fn count_frames(bytes: &[u8]) -> usize {
+/// Finds the frames without decoding their pixels. Stops at the first damaged
+/// one.
+fn frame_delays(bytes: &[u8]) -> Vec<u32> {
     let mut options = gif::DecodeOptions::new();
     options.skip_frame_decoding(true);
-    let Ok(mut decoder) = options.read_info(bytes) else {
-        return 1;
-    };
-    let mut count = 0;
-    while let Ok(Some(_)) = decoder.next_frame_info() {
-        count += 1;
+    let mut delays = Vec::new();
+    if let Ok(mut decoder) = options.read_info(bytes) {
+        while let Ok(Some(frame)) = decoder.next_frame_info() {
+            delays.push(u32::from(frame.delay));
+        }
     }
-    count.max(1)
+    delays
 }
 
 fn from_rgba(image: ::image::RgbaImage) -> Result<Image, Error> {
@@ -99,7 +107,7 @@ fn failed(error: ImageError) -> Error {
     match error {
         ImageError::Unsupported(_) => Error::new(
             ErrorCode::UnsupportedFormat,
-            "This file type is not supported. Use PNG, JPEG, GIF, BMP, TIFF, or WebP.",
+            "This file type is not supported. Try PNG, JPEG, WebP, GIF, BMP, or TIFF.",
         ),
         ImageError::Limits(_) => Error::new(
             ErrorCode::ImageTooLarge,
@@ -107,7 +115,7 @@ fn failed(error: ImageError) -> Error {
         ),
         _ => Error::new(
             ErrorCode::DecodeFailed,
-            "This image is damaged and cannot be opened.",
+            "This image could not be read. The file may be damaged.",
         ),
     }
 }

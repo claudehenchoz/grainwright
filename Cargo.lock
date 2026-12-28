@@ -147,6 +147,7 @@ dependencies = [
 name = "grainwright-wasm"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "grainwright-core",
  "js-sys",
  "serde_json",

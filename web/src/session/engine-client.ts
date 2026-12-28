@@ -3,6 +3,7 @@
 import type {
   AppError,
   ExportOptions,
+  ImageRef,
   RGB,
   RampOptions,
   Recipe,
@@ -11,7 +12,12 @@ import type {
   Start,
 } from "../worker/protocol";
 
-export type Opened = { width: number; height: number; animationFrames: number };
+export type Opened = {
+  width: number;
+  height: number;
+  /** One entry for each frame of a GIF, in hundredths of a second. */
+  delays: number[];
+};
 
 export type RenderEvents = {
   /** Finished rows, starting at `y`. `width` and `height` are the full size. */
@@ -25,6 +31,11 @@ type Pending = { resolve(value: never): void; reject(error: AppError): void };
 
 export const cancelled: AppError = { code: "cancelled", message: "This was cancelled." };
 
+export const crashed: AppError = {
+  code: "engine_crashed",
+  message: "The image engine stopped unexpectedly. The image may need too much memory.",
+};
+
 /**
  * Talks to one engine worker.
  *
@@ -37,9 +48,9 @@ export class EngineClient {
   #lastId = 0;
   #render: number | null = null;
   #open: number | null = null;
-  #opening: { file: Blob; applyExif: boolean } | null = null;
+  #opening: { file: Blob; image: ImageRef } | null = null;
   /** The image that callers believe is open. */
-  #image: { file: Blob; applyExif: boolean } | null = null;
+  #image: { file: Blob; image: ImageRef } | null = null;
   /** Whether the worker has opened another image, whose request was replaced. */
   #wrongImage = false;
   #restore: number | null = null;
@@ -59,13 +70,13 @@ export class EngineClient {
    * Opens an image and stops the current render. Opening another image first
    * cancels this one. If the file cannot be read, the old image stays open.
    */
-  open(file: Blob, applyExif: boolean): Promise<Opened> {
+  open(file: Blob, image: ImageRef): Promise<Opened> {
     this.#render = null;
     if (this.#open !== null) this.#settle(this.#open)?.reject(cancelled);
     const id = this.#nextId();
     this.#open = id;
-    this.#opening = { file, applyExif };
-    return this.#request({ type: "open", id, file, applyExif });
+    this.#opening = { file, image };
+    return this.#request({ type: "open", id, file, image });
   }
 
   /** Starts a render, replacing any that is not finished. Returns its id. */
@@ -141,11 +152,11 @@ export class EngineClient {
   #receive(message: Response) {
     switch (message.type) {
       case "opened": {
-        const { width, height, animationFrames } = message;
+        const { width, height, delays } = message;
         const expected = message.id === this.#open;
         this.#wrongImage = !expected && message.id !== this.#restore;
         if (expected) this.#image = this.#opening;
-        this.#settle(message.id)?.resolve({ width, height, animationFrames } as never);
+        this.#settle(message.id)?.resolve({ width, height, delays } as never);
         break;
       }
       case "exported":
@@ -189,12 +200,8 @@ export class EngineClient {
   #crashed(reason: string) {
     if (this.#crash) return;
     console.error("The engine stopped:", reason);
-    const error: AppError = {
-      code: "engine_crashed",
-      message: "The image engine stopped unexpectedly. The image may need too much memory.",
-    };
-    this.#stop(error);
-    this.#events.error(null, error);
+    this.#stop(crashed);
+    this.#events.error(null, crashed);
   }
 
   #stop(error: AppError) {
@@ -207,7 +214,7 @@ export class EngineClient {
   }
 }
 
-function imageData(pixels: Uint8Array<ArrayBuffer>, width: number) {
+export function imageData(pixels: Uint8Array<ArrayBuffer>, width: number) {
   const data = new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.length);
   return new ImageData(data, width);
 }

@@ -5,7 +5,7 @@ use std::io::Write;
 use serde::{Deserialize, Serialize};
 
 use crate::image::check_size;
-use crate::{Error, ErrorCode, Rendered, Rgb, Rgba, composite};
+use crate::{Error, ErrorCode, Rendered, Rgb, Rgba};
 
 /// How hard to compress a PNG file. It never changes the pixels.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,26 +73,25 @@ impl Rendered {
         let mut writer = header
             .stream_writer_with_size(1 << 16)
             .expect(WRITES_TO_MEMORY);
-        let (sources, indices) = (self.adjusted.rgba(), &self.indices);
-        let mut pixels = vec![0; self.width() * 4];
         let mut line = Vec::new();
-        for (source, indices) in sources
-            .chunks_exact(self.width() * 4)
-            .zip(indices.chunks_exact(self.width()))
-        {
+        for y in 0..self.height() {
+            let row = y * self.width()..(y + 1) * self.width();
             line.clear();
             if let Some(table) = &table {
-                let row = indices.iter().zip(source.as_chunks::<4>().0);
-                let values = row.map(|(&i, s)| if s[3] == 0 { table.transparent } else { i });
+                let values = row.map(|i| match self.alpha_at(i) {
+                    0 => table.transparent,
+                    _ => self.indices[i],
+                });
                 pack(
                     values.flat_map(|v| std::iter::repeat_n(v, upscale)),
                     bits,
                     &mut line,
                 );
             } else {
-                composite(indices, source, &self.colors, &mut pixels);
-                let row = pixels.as_chunks::<4>().0.iter();
-                line.extend(row.flat_map(|&p| std::iter::repeat_n(p, upscale)).flatten());
+                line.extend(
+                    row.flat_map(|i| std::iter::repeat_n(self.pixel(i), upscale))
+                        .flatten(),
+                );
             }
             for _ in 0..upscale {
                 writer.write_all(&line).expect(WRITES_TO_MEMORY);
@@ -124,7 +123,7 @@ impl Rendered {
     /// The color table for an indexed PNG, or `None` if only RGBA can hold the
     /// image.
     fn png_table(&self) -> Option<PngTable> {
-        let alphas = || self.adjusted.pixels().iter().map(|p| p[3]);
+        let alphas = || self.alpha.iter().flatten().copied();
         if alphas().any(|a| a != 0 && a != 255) {
             return None;
         }
@@ -162,13 +161,11 @@ impl Rendered {
             .unwrap_or(table.len());
         let mut transparent = false;
         let mut indices = Vec::with_capacity(self.indices.len() * upscale * upscale);
-        let rows = self.adjusted.pixels().chunks_exact(self.width());
-        for (row, source) in self.indices.chunks_exact(self.width()).zip(rows) {
+        for y in 0..self.height() {
             let start = indices.len();
-            for (&index, source) in row.iter().zip(source) {
-                let alpha = u32::from(source[3]) * u32::from(self.colors[usize::from(index)][3]);
-                let mut value = index;
-                if (alpha + 127) / 255 < 128 {
+            for i in y * self.width()..(y + 1) * self.width() {
+                let mut value = self.indices[i];
+                if self.pixel(i)[3] < 128 {
                     transparent = true;
                     // Checked below, before the value is used.
                     value = free as u8;

@@ -354,11 +354,11 @@ impl Engine {
         let AdjustState::Ready(adjusted) = &self.adjusted.as_ref()?.state else {
             return None;
         };
-        Some(Rendered {
-            colors: colors(&self.target.as_ref()?.recipe, palette),
-            adjusted: adjusted.clone(),
-            indices: std::mem::take(&mut self.dithered.as_mut()?.indices),
-        })
+        Some(Rendered::new(
+            adjusted,
+            std::mem::take(&mut self.dithered.as_mut()?.indices),
+            colors(&self.target.as_ref()?.recipe, palette),
+        ))
     }
 }
 

@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::sync::Arc;
-
 use serde::{Deserialize, Serialize};
 
+use crate::composite::blend;
 use crate::image::check_size;
 use crate::{
     DiffusionMatrix, Engine, Error, ErrorCode, Image, Method, OrderedMatrix, Palette, Plan,
@@ -347,46 +346,80 @@ impl Recipe {
     }
 }
 
-/// A dithered image as palette indices.
-#[derive(Debug, Clone)]
+/// A dithered image as palette indices. This is all that is needed to show it
+/// or write it to a file, so it is also what a batch keeps in memory.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Rendered {
-    pub(crate) adjusted: Arc<Image>,
+    width: usize,
+    height: usize,
     pub(crate) indices: Vec<u8>,
+    /// The alpha of each source pixel, or `None` if all are opaque.
+    pub(crate) alpha: Option<Vec<u8>>,
     pub(crate) colors: Vec<Rgba>,
 }
 
 impl Rendered {
-    /// Combines the results of separate stages.
+    /// Combines the results of separate stages. Of the image, only the size and
+    /// the alpha are used.
     ///
     /// # Panics
     ///
     /// If there is not one index per pixel, or an index has no color.
-    pub fn new(adjusted: Image, indices: Vec<u8>, colors: Vec<Rgba>) -> Self {
-        assert_eq!(indices.len(), adjusted.pixels().len(), "index count");
+    pub fn new(image: &Image, indices: Vec<u8>, colors: Vec<Rgba>) -> Self {
+        let opaque = image.pixels().iter().all(|p| p[3] == 255);
+        let alpha = (!opaque).then(|| image.pixels().iter().map(|p| p[3]).collect());
+        Self::from_parts(image.width(), image.height(), indices, alpha, colors)
+    }
+
+    /// Puts together an image that was taken apart.
+    ///
+    /// # Panics
+    ///
+    /// If there is not one index and one alpha value per pixel, or an index has
+    /// no color.
+    pub fn from_parts(
+        width: usize,
+        height: usize,
+        indices: Vec<u8>,
+        alpha: Option<Vec<u8>>,
+        colors: Vec<Rgba>,
+    ) -> Self {
+        assert_eq!(indices.len(), width * height, "index count");
+        assert!(
+            alpha.as_ref().is_none_or(|a| a.len() == indices.len()),
+            "alpha count"
+        );
         assert!(
             indices.iter().all(|&i| usize::from(i) < colors.len()),
             "index without color"
         );
         Self {
-            adjusted: Arc::new(adjusted),
+            width,
+            height,
             indices,
+            alpha,
             colors,
         }
     }
 
     /// Width before upscaling.
     pub fn width(&self) -> usize {
-        self.adjusted.width()
+        self.width
     }
 
     /// Height before upscaling.
     pub fn height(&self) -> usize {
-        self.adjusted.height()
+        self.height
     }
 
     /// Palette indices, row by row.
     pub fn indices(&self) -> &[u8] {
         &self.indices
+    }
+
+    /// The alpha of each source pixel, or `None` if all are opaque.
+    pub fn alpha(&self) -> Option<&[u8]> {
+        self.alpha.as_deref()
     }
 
     /// The colors the indices refer to.
@@ -396,9 +429,17 @@ impl Rendered {
 
     /// Finished RGBA pixels before upscaling.
     pub fn rgba(&self) -> Vec<u8> {
-        let mut out = vec![0; self.indices.len() * 4];
-        crate::composite(&self.indices, self.adjusted.rgba(), &self.colors, &mut out);
-        out
+        let pixels: Vec<Rgba> = (0..self.indices.len()).map(|i| self.pixel(i)).collect();
+        pixels.into_flattened()
+    }
+
+    /// The finished pixel at a position in `indices`.
+    pub(crate) fn pixel(&self, i: usize) -> Rgba {
+        blend(self.colors[usize::from(self.indices[i])], self.alpha_at(i))
+    }
+
+    pub(crate) fn alpha_at(&self, i: usize) -> u8 {
+        self.alpha.as_ref().map_or(255, |alpha| alpha[i])
     }
 }
 
