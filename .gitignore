@@ -1,4 +1,7 @@
 /target
 /.tools
+/web/dist
 /web/node_modules
+/web/public/license.txt
+/web/public/notices.txt
 /web/src/wasm

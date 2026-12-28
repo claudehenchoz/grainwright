@@ -1,6 +1,6 @@
 # Grainwright specification (engine and session)
 
-Status: draft 4, 2026-12-28. Milestones 1 to 6 are done.
+Status: draft 4, 2026-12-28. Milestones 1 to 7 are done, except for the screen reader and Safari checks.
 
 This document covers everything below the visual interface: image import, the processing pipeline, dithering, undo history, scheduling, and export. Layout, controls, and visual design are in [DESIGN.md](DESIGN.md). Section 10 defines the API that the UI is built on.
 

@@ -76,6 +76,42 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## Rust packages
+## Geist fonts
 
-The WebAssembly build also contains the packages listed in `Cargo.lock`, which are under MIT, Apache-2.0, and similar licenses. Their notices must be collected before the app is published.
+<https://github.com/vercel/geist-font>, SIL Open Font License 1.1
+
+`web/src/ui/fonts` contains the fonts, unchanged, and their license.
+
+## Geist UI icons
+
+<https://github.com/geist-org/icons>, MIT
+
+`web/src/ui/icons.ts` contains the shapes of some of its icons.
+
+```text
+MIT License
+
+Copyright (c) 2020 Geist UI.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Other packages in the app
+
+The app also contains Svelte and the Rust packages in `Cargo.lock`, under MIT, Apache-2.0, and similar licenses. `npm run notices` in `web` collects their license texts into `notices.txt`, which the About dialog links to. `npm run build` does this too.

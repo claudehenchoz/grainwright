@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Grainwright: dither images in the browser</title>
+    <meta
+      name="description"
+      content="Dither photos, drawings, and animated GIFs with exact control over palette and pattern. Images are processed on this device."
+    />
+    <link rel="icon" href="/favicon.svg" />
+    <link
+      rel="preload"
+      href="/src/ui/fonts/Geist-Variable.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <script>
+      // Before anything is drawn, so that the other theme does not flash.
+      try {
+        const theme = localStorage.getItem("theme");
+        if (theme) document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <div id="app">
+      <noscript>Grainwright needs JavaScript, because it processes images on this device.</noscript>
+    </div>
+  </body>
+</html>

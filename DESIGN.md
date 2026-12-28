@@ -68,7 +68,7 @@ Calculated contrast on `paper` and `surround` is at least 4.5:1 for all text and
 ## 4. Grid, shape, and motion
 
 - **Spacing** uses multiples of 8 px, with 4 px for tight pairs. Panel padding is 24 px.
-- **Control rows** share three columns: label 112 px, control flexible, value 56 px. Every row aligns to them, which is what gives the panel its order.
+- **Control rows** have a 112 px label and a flexible control. Sliders put the label, reset button, and a 56 px value on the first line and use the full width below, because a slider beside its label would be too short for 200 steps. Every row aligns to these edges, which is what gives the panel its order.
 - **Corners** are square everywhere, including slider handles.
 - **Rules, not cards.** Sections are separated by a 1 px `rule` and space. Never put a bordered box inside another.
 - **No shadows, blur, gradients, or glow.** Popovers and dialogs have a 1 px `ink` border.
@@ -81,7 +81,7 @@ Use **`@geist-ui/icons` 1.0.2** (MIT), from the community Geist UI project.
 
 **Do not use the icons from Vercel's own Geist design system.** Vercel staff state that they are not open source and are "[only for use in Vercel-owned UIs](https://community.vercel.com/t/geist-icons-lack-clear-installation-import-and-usage-documentation/34481)". Unofficial packages that copy them, even ones labeled MIT, do not solve this.
 
-- Copy only the needed icons into one local SVG sprite. The package itself contains React components, which we do not need. Include its MIT notice.
+- Copy only the shapes of the needed icons into one local file. The package itself contains React components, which we do not need. Include its MIT notice.
 - Change line caps to `butt` and joins to `miter`, to match the square interface. Draw at 16 or 20 px with a 1.5 px stroke in `currentColor`.
 - Pair icons with text. Icon-only buttons are allowed only for those marked * below, and each needs an accessible name and a tooltip that also appears on keyboard focus.
 
@@ -96,7 +96,7 @@ Use **`@geist-ui/icons` 1.0.2** (MIT), from the community Geist UI project.
 | Batch | `layers` | Move frame * | `arrowLeft`, `arrowRight` |
 | Expand | `chevronDown` | Warning, error | `alertTriangle` |
 | Frame waiting | `clock` | Frame done | `check` |
-| Theme | `sun`, `moon`, `monitor` | About | `info` |
+| More actions | `moreHorizontal` | About | `info` |
 
 ## 6. Layout
 
@@ -125,7 +125,7 @@ Use **`@geist-ui/icons` 1.0.2** (MIT), from the community Geist UI project.
 - Section numbers show the order in which settings affect the image. The palette comes before dithering because the dither uses it.
 - Sections can be collapsed and start open.
 - In batch mode, a 128 px filmstrip sits between the image and the bottom bar.
-- The top bar also holds the theme setting and **Start batch**, or **Leave batch** in batch mode.
+- The top bar also holds the theme setting, a labeled menu with System, Light, and Dark, and **Start batch**, or **Leave batch** in batch mode.
 
 ### Tablet, 768 to 1099 px
 
@@ -139,7 +139,7 @@ Same layout with a 320 px panel and a 96 px label column. **Start batch**, theme
 - Undo and Redo stay in the top bar. Other actions move into "More".
 - In batch mode, the filmstrip is 72 px high and sits below the image.
 
-Nothing may scroll sideways except the filmstrip and the image itself. The layout must also work at 200% browser zoom.
+Nothing may scroll sideways except the filmstrip and the image itself. The layout must also work at 200% browser zoom: in windows less than 520 px high, the page scrolls as a whole, and on wide ones the image stays in view beside the settings.
 
 ## 7. Opening an image
 
@@ -153,7 +153,7 @@ The empty screen has no panel. From top to bottom, flush left:
 
 Later, **Open** in the top bar opens a dialog with the same file and URL choices. Dropping and pasting work anywhere. If a text field has focus, pasted text goes into that field.
 
-While files are dragged over the window, outline the image area and show "Drop to open". In batch mode it says "Drop to add to batch".
+While files are dragged over the window, outline the window and show "Drop to open". In batch mode it says "Drop to add to batch".
 
 **Several files or an animated GIF.** Open the first image as normal and show a notice above it. It stays until dismissed or another image is opened.
 
@@ -166,12 +166,12 @@ Nothing becomes a batch unless the user presses that button or **Start batch**.
 
 - **Zoom levels:** 25, 50, 100, 200, 300, 400, 600, 800, and 1600%. At 100%, one image pixel covers one physical screen pixel, taking `devicePixelRatio` into account.
 - **Opening zoom:** the largest whole multiple that fits. If the image does not fit at 100%, use Fit.
-- **Rendering:** use `image-rendering: pixelated` at 100% and above. Below 100%, smooth the image and show: "Shown at 43%. View at 100% to see the exact pattern." The last part is a button.
+- **Rendering:** draw onto one canvas with the exact size of the area in screen pixels, without smoothing at 100% and above. Below 100%, smooth the image and show: "Shown at 43%. View at 100% to see the exact pattern." The last part is a button.
 - **Zooming and panning:** drag or scroll to pan. Ctrl or Cmd plus scroll, or pinch, zooms at the pointer. Do not intercept zoom anywhere else on the page.
 - **Transparency** is shown over a checkerboard of `paper` and `surround`, in 8 px squares that do not scale.
 - **Original** is a toggle that shows the source at the same size and position, before adjustments. It turns off when any setting changes.
 - **Rendering state:** keep the last image visible. If a render takes longer than 300 ms, show "Rendering" in the bottom bar. Never cover the image or show a spinner for a setting change.
-- Draw large images as tiles of at most 2048 x 2048 px, because some browsers limit canvas size.
+- Keep large images as tiles of at most 2048 x 2048 px, because some browsers limit canvas size.
 
 ## 9. Settings panel
 

@@ -1,0 +1,320 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
+@font-face {
+  font-family: "Geist";
+  src: url("./fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("./fonts/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Serif";
+  src: url("./fonts/GeistSerif-Regular.woff2") format("woff2");
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+
+  --paper: light-dark(#ffffff, #161616);
+  --surround: light-dark(#e6e6e6, #262626);
+  --ink: light-dark(#111111, #f2f2f2);
+  --muted: light-dark(#5c5c5c, #a8a8a8);
+  --control: light-dark(#707070, #858585);
+  --rule: light-dark(#d0d0d0, #3a3a3a);
+  --accent: light-dark(#d42a0c, #ff5a3d);
+  --accent-hover: light-dark(#b3220a, #ff7a61);
+  --on-accent: light-dark(#ffffff, #111111);
+  --backdrop: rgb(0 0 0 / 50%);
+
+  --sans: "Geist", system-ui, sans-serif;
+  --mono: "Geist Mono", ui-monospace, monospace;
+  --serif: "Geist Serif", ui-serif, serif;
+
+  --height: 2rem;
+  --field-text: 0.875rem;
+  --pad: 1.5rem;
+  --label: 7rem;
+  --value: 3.5rem;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@media (max-width: 1099px) {
+  :root {
+    --pad: 1rem;
+    --label: 6rem;
+  }
+}
+@media (pointer: coarse) {
+  :root {
+    --height: 2.75rem;
+    /* Below 16 px, iOS zooms the page when a field gets focus. */
+    --field-text: 1rem;
+    --value: 4.25rem;
+  }
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 0.875rem / 1.25rem var(--sans);
+  font-synthesis: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+h2,
+h3 {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+button,
+input,
+select,
+textarea {
+  border-radius: 0;
+  color: inherit;
+  font: inherit;
+}
+a[href],
+button,
+select,
+summary,
+label:has(input),
+input:is([type="checkbox"], [type="radio"], [type="color"], [type="range"], [type="file"]) {
+  cursor: pointer;
+}
+:disabled,
+label:has(:disabled) {
+  cursor: not-allowed;
+}
+
+.button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-width: var(--height);
+  min-height: var(--height);
+  margin: 0;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--control);
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 500;
+  text-align: center;
+  transition:
+    background-color 100ms,
+    color 100ms,
+    border-color 100ms;
+}
+.button:hover {
+  border-color: var(--ink);
+  background: var(--surround);
+}
+.button:active,
+.button[aria-pressed="true"],
+.button[aria-expanded="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+.button:disabled {
+  border-color: var(--rule);
+  border-style: dashed;
+  background: var(--paper);
+  color: var(--muted);
+}
+.button.quiet {
+  border-color: transparent;
+}
+.button.quiet:disabled {
+  border-color: transparent;
+  color: var(--control);
+}
+.button.icon {
+  width: var(--height);
+  padding: 0;
+}
+
+/* The next step. Behind an open dialog it steps back, so only one is red. */
+.button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.button.primary:hover {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+}
+.button.primary:active {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+.button.primary:disabled,
+body:has(dialog[open]) .button.primary:not(dialog *) {
+  border-color: var(--control);
+  background: var(--paper);
+  color: var(--muted);
+}
+
+.field {
+  min-width: 0;
+  width: 100%;
+  min-height: var(--height);
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--control);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: var(--field-text);
+}
+.field:hover {
+  border-color: var(--ink);
+}
+.field:disabled {
+  border-color: var(--rule);
+  border-style: dashed;
+  color: var(--muted);
+}
+.field[aria-invalid="true"] {
+  border: 2px solid var(--ink);
+}
+.field::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.field.number {
+  font-family: var(--mono);
+  text-align: right;
+}
+textarea.field {
+  display: block;
+  min-height: 7rem;
+  padding: 0.5rem;
+  font-family: var(--mono);
+  resize: vertical;
+}
+
+/* Label and control on one line, in the same columns everywhere. */
+.row {
+  display: grid;
+  grid-template-columns: var(--label) minmax(0, 1fr);
+  gap: 0.25rem 0.5rem;
+  align-items: center;
+  min-height: var(--height);
+}
+.row > .wide {
+  grid-column: 1 / -1;
+}
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+.inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.note {
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+.mono {
+  font-family: var(--mono);
+}
+.title {
+  font: 400 2rem / 2.5rem var(--serif);
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .button[aria-pressed="true"],
+  .button.primary {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+progress {
+  display: block;
+  width: 100%;
+  height: 0.5rem;
+  appearance: none;
+  border: 1px solid var(--control);
+  background: var(--paper);
+}
+progress::-webkit-progress-bar {
+  background: var(--paper);
+}
+progress::-webkit-progress-value {
+  background: var(--ink);
+}
+progress::-moz-progress-bar {
+  background: var(--ink);
+}
