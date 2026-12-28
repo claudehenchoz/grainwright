@@ -14,14 +14,12 @@ use crate::Rgba;
 pub fn composite(indices: &[u8], source: &[u8], colors: &[Rgba], out: &mut [u8]) {
     assert_eq!(source.len(), indices.len() * 4);
     assert_eq!(out.len(), indices.len() * 4);
-    for ((&index, src), dst) in indices
-        .iter()
-        .zip(source.chunks_exact(4))
-        .zip(out.chunks_exact_mut(4))
-    {
+    let (source, _) = source.as_chunks::<4>();
+    let (out, _) = out.as_chunks_mut::<4>();
+    for ((&index, src), dst) in indices.iter().zip(source).zip(out) {
         let [r, g, b, a] = colors[usize::from(index)];
         let alpha = ((u32::from(src[3]) * u32::from(a) + 127) / 255) as u8;
-        dst.copy_from_slice(&if alpha == 0 { [0; 4] } else { [r, g, b, alpha] });
+        *dst = if alpha == 0 { [0; 4] } else { [r, g, b, alpha] };
     }
 }
 

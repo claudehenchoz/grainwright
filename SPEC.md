@@ -1,6 +1,6 @@
 # Grainwright specification (engine and session)
 
-Status: draft 4, 2026-12-28. Milestone 1 is done.
+Status: draft 4, 2026-12-28. Milestones 1 and 2 are done.
 
 This document covers everything below the visual interface: image import, the processing pipeline, dithering, undo history, scheduling, and export. Layout, controls, and visual design are in [DESIGN.md](DESIGN.md). Section 10 defines the API that the UI is built on.
 
@@ -63,7 +63,7 @@ Main thread                    Web Workers (1, or a pool in batch mode)
 | `web/src/worker` | Worker entry point and message handling. |
 | `web/src/ui` | The interface, as defined in DESIGN.md. |
 
-- Target `wasm32-unknown-unknown` with `simd128` enabled. Build with `cargo`, the `wasm-bindgen` CLI, and `wasm-opt`.
+- Target `wasm32-unknown-unknown` with `simd128` enabled. Build with `tools/build-wasm.sh`, which uses `cargo`, the `wasm-bindgen` CLI, and `wasm-opt`. Enable only WebAssembly features that all supported browsers have.
 - The output is a static site that works on any static host, with no special response headers.
 - Support the current and previous major versions of Chrome, Edge, Firefox, and Safari.
 
@@ -356,16 +356,24 @@ The worker keeps the latest result of each stage and restarts from the first one
 
 ### 8.4 Performance
 
-Initial targets on a mid-range laptop, with a two-color palette and cached adjustments. These have not been benchmarked; milestone 2 must measure them and revise this table.
+Measured on 2026-12-28 on a laptop with an Intel Core i7-1065G7, using `npm run bench`. Each value is the median in Chromium 161 / Firefox 162, for one thread, from the settings to a copy of the finished pixels. Adjustments, decoding, and drawing are not included. Repeat runs varied by up to about 50%.
 
-| Image | Bayer 8x8 | Floyd-Steinberg |
-|---|---|---|
-| 1920x1080 | 30 ms | 50 ms |
-| 12 megapixels | 180 ms | 300 ms |
+| Image | Palette | Bayer 8x8 | Floyd-Steinberg |
+|---|---|---|---|
+| 1920x1080 | Black and white | 37 / 33 ms | 42 / 65 ms |
+| 1920x1080 | 16 colors | 186 / 185 ms | 278 / 274 ms |
+| 12 megapixels | Black and white | 184 / 186 ms | 307 / 298 ms |
+| 12 megapixels | 16 colors | 895 / 888 ms | 1701 / 1742 ms |
+
+Safari's engine has not been measured yet.
+
+**Targets.** On this laptop, black and white at 1920x1080 should finish within 70 ms, and 16 colors within 300 ms. Later milestones must not make any case in the table clearly slower.
+
+Large color images cannot be redrawn completely during a slider drag. This is why section 8.2 requires that finished rows appear at once and that newer requests interrupt older ones.
 
 The main thread must never be blocked for more than 16 ms by session code.
 
-WebAssembly threads would require cross-origin isolation headers, which rules out some static hosts, and would not speed up error diffusion. Revisit only if the ordered methods miss their targets.
+WebAssembly threads would require cross-origin isolation headers, which rules out some static hosts, and would not speed up error diffusion. Revisit only if color images prove too slow in real use.
 
 ## 9. Batch mode
 
@@ -525,7 +533,7 @@ If the worker crashes, the session restarts it, reloads the current source, and 
 1. **Upstream test images.** Run the core against `dither`'s images in `images/input` and compare with `images/output`. Leave out the random-noise ones. Download the "peppers" photo and the images made from it instead of committing them, because its license is not stated. Some of these images are transparent, so compare RGB only where alpha is 255, and compare alpha everywhere.
 2. **didder fixtures.** A script builds didder at the pinned commit and generates outputs for every built-in matrix, all special Bayer sizes and several others, serpentine on and off, strengths of -1, 0.64, and 1, each adjustment, resizing up and down, recolor, and automatic palettes. Commit the outputs so that normal test runs do not need Go. Inputs must be opaque, 8-bit RGB PNGs. Include animated GIFs with fixed and automatic palettes, and compare their frames, delays, and loop counts.
 3. **Comparison rule.** Decoded pixels must match exactly for 1 and 2, apart from the differences in section 7. File bytes do not need to match.
-4. **Property tests.** Slice size never changes the output, every output color is in the palette, and SIMD matches scalar code.
+4. **Property tests.** Slice size never changes the output, every output color is in the palette, the fast color search matches a plain one, and the WebAssembly build matches native output.
 5. **Random noise.** Commit our own reference outputs, and check that a mid-gray image comes out close to the expected mix of black and white.
 6. **History.** Random sequences of actions, undo, and redo must always return to identical documents. Include a run with 100,000 entries.
 7. **Batch.** A frame rendered in a batch matches the same image rendered in single mode, except for `varyPerFrame` noise. The number of workers never changes the output. Cover undo of every batch action, export with unapplied settings, mismatched sizes, duplicate names, and a failing frame.

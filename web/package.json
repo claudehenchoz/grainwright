@@ -1,0 +1,14 @@
+{
+  "name": "grainwright-web",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "build:wasm": "../tools/build-wasm.sh",
+    "bench": "node bench/run.js"
+  },
+  "devDependencies": {
+    "binaryen": "134.0.0",
+    "playwright": "1.66.1"
+  }
+}

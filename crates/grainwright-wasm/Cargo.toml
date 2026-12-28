@@ -1,0 +1,19 @@
+[package]
+name = "grainwright-wasm"
+description = "Browser bindings for the Grainwright engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints.rust]
+missing_docs = "warn"
+
+[dependencies]
+grainwright-core = { path = "../grainwright-core" }
+# Must match the version in tools/build-wasm.sh.
+wasm-bindgen = "=0.2.131"

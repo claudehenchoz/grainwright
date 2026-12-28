@@ -30,8 +30,10 @@ pub fn read_png(path: &Path) -> Image {
     let rgba = match info.color_type {
         png::ColorType::Rgba => data,
         png::ColorType::Rgb => data
-            .chunks_exact(3)
-            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|&[r, g, b]| [r, g, b, 255])
             .collect(),
         png::ColorType::Grayscale => data.iter().flat_map(|&v| [v, v, v, 255]).collect(),
         other => panic!("{}: unexpected color type {other:?}", path.display()),
@@ -74,8 +76,8 @@ pub fn difference(width: usize, actual: &[u8], expected: &[u8]) -> Option<String
             expected.len()
         ));
     }
-    let differs = |(a, e): (&[u8], &[u8])| a[3] != e[3] || (e[3] == 255 && a != e);
-    let pairs = || actual.chunks_exact(4).zip(expected.chunks_exact(4));
+    let differs = |(a, e): (&[u8; 4], &[u8; 4])| a[3] != e[3] || (e[3] == 255 && a != e);
+    let pairs = || actual.as_chunks().0.iter().zip(expected.as_chunks().0);
     let first = pairs().position(differs)?;
     let count = pairs().filter(|&p| differs(p)).count();
     let (a, e) = pairs().nth(first).unwrap();

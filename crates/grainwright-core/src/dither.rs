@@ -4,7 +4,7 @@
 // pixelmappers.go, commit 6055917). This Source Code Form is subject to the
 // terms of the Mozilla Public License, v. 2.0. See LICENSES/MPL-2.0.txt.
 
-use crate::color::{Linear, linear_table, round_clamp};
+use crate::color::{Nearest, linear_table, round_clamp};
 use crate::{DiffusionMatrix, Error, Method, OrderedMatrix, Palette, RandomRange};
 
 /// A validated method and palette, prepared for dithering any image.
@@ -12,6 +12,9 @@ use crate::{DiffusionMatrix, Error, Method, OrderedMatrix, Palette, RandomRange}
 pub struct Plan {
     palette: Palette,
     kernel: Kernel,
+    /// Whether the image and palette are both gray, so that one channel is
+    /// enough. All three would go through identical steps.
+    gray: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -48,8 +51,9 @@ struct Target {
 impl Plan {
     /// Prepares a method.
     ///
-    /// `grayscale` says whether the image was converted to grayscale, which
-    /// makes uniform random noise the same in all channels.
+    /// Set `grayscale` if the image was converted to grayscale. The red, green,
+    /// and blue of every pixel must then be equal. Uniform random noise is also
+    /// the same in all channels.
     pub fn new(
         palette: Palette,
         method: &Method,
@@ -67,7 +71,12 @@ impl Plan {
             Method::Ordered(matrix) => ordered(matrix, strength),
             Method::Diffusion { matrix, serpentine } => diffusion(matrix, strength, *serpentine),
         };
-        Ok(Self { palette, kernel })
+        let gray = grayscale && palette.gray_table().is_some();
+        Ok(Self {
+            palette,
+            kernel,
+            gray,
+        })
     }
 
     /// Starts dithering an image of the given size.
@@ -75,18 +84,28 @@ impl Plan {
     /// # Panics
     ///
     /// If either side is 0.
-    pub fn start(&self, width: usize, height: usize) -> Job<'_> {
+    pub fn start(&self, width: usize, height: usize) -> Job {
         assert!(width > 0 && height > 0, "the image is empty");
-        let rows = match self.kernel {
-            Kernel::Diffusion { height, .. } => height,
-            _ => 0,
+        let window = match &self.kernel {
+            Kernel::Diffusion {
+                targets,
+                height: rows,
+                ..
+            } if self.gray => Window::Gray(Rows::new(targets, *rows, width)),
+            Kernel::Diffusion {
+                targets,
+                height: rows,
+                ..
+            } => Window::Color(Rows::new(targets, *rows, width)),
+            _ => Window::None,
         };
         Job {
-            plan: self,
+            plan: self.clone(),
             width,
             height,
             next: 0,
-            rows: vec![[0; 3]; rows * width],
+            window,
+            nearest: Nearest::new(&self.palette),
         }
     }
 
@@ -176,29 +195,28 @@ fn random(seed: u32, x: usize, y: usize, channel: u64) -> f32 {
 const GOLDEN: u64 = 0x9E37_79B9_7F4A_7C15;
 
 #[inline]
-fn add_noise(value: u16, u: f32, (min, max): (f32, f32)) -> u16 {
-    round_clamp(f32::from(value) + 65535.0 * (u * (max - min) + min))
+fn add_noise(value: f32, u: f32, (min, max): (f32, f32)) -> u16 {
+    round_clamp(value + 65535.0 * (u * (max - min) + min)) as u16
 }
 
 #[inline]
-fn linearize(pixel: &[u8], table: &[u16; 256]) -> Linear {
+fn linearize(pixel: &[u8; 4], table: &[u16; 256]) -> [u16; 3] {
     [0, 1, 2].map(|c| table[usize::from(pixel[c])])
 }
 
 /// Dithering in progress. It can stop after any row, so a caller can check for
 /// newer work. Where it stops never changes the result.
 #[derive(Debug)]
-pub struct Job<'a> {
-    plan: &'a Plan,
+pub struct Job {
+    plan: Plan,
     width: usize,
     height: usize,
     next: usize,
-    /// For diffusion: linear pixels with error added, for the current row and
-    /// the ones the matrix reaches. Row `y` is stored at `y % matrix height`.
-    rows: Vec<Linear>,
+    window: Window,
+    nearest: Nearest,
 }
 
-impl Job<'_> {
+impl Job {
     /// Dithers up to `max_rows` more rows and returns the range that was done,
     /// which is empty once the image is finished.
     ///
@@ -231,20 +249,22 @@ impl Job<'_> {
 
     fn row(&mut self, y: usize, source: &[u8], out: &mut [u8]) {
         let palette = &self.plan.palette;
+        let nearest = &mut self.nearest;
         let table = linear_table();
-        let pixels = source[y * self.width * 4..][..self.width * 4].chunks_exact(4);
+        let pixels = source.as_chunks::<4>().0[y * self.width..][..self.width].iter();
         match &self.plan.kernel {
             &Kernel::GrayNoise { seed, limits } => {
                 for (x, (pixel, out)) in pixels.zip(out).enumerate() {
                     let [r, g, b] = linearize(pixel, table).map(u32::from);
-                    let gray = ((13933 * r + 46871 * g + 4732 * b + 32768) >> 16) as u16;
-                    *out = palette.closest([add_noise(gray, random(seed, x, y, 0), limits); 3]);
+                    let gray = (13933 * r + 46871 * g + 4732 * b + 32768) >> 16;
+                    let noisy = add_noise(gray as f32, random(seed, x, y, 0), limits);
+                    *out = nearest.find([noisy; 3]);
                 }
             }
             &Kernel::RgbNoise { seed, limits } => {
                 for (x, (pixel, out)) in pixels.zip(out).enumerate() {
-                    let color = linearize(pixel, table);
-                    *out = palette.closest(
+                    let color = linearize(pixel, table).map(f32::from);
+                    *out = nearest.find(
                         [0, 1, 2]
                             .map(|c| add_noise(color[c], random(seed, x, y, c as u64), limits[c])),
                     );
@@ -256,100 +276,154 @@ impl Job<'_> {
                 offsets,
             } => {
                 let offsets = offsets[(y % height) * width..][..*width].iter().cycle();
-                for ((pixel, out), offset) in pixels.zip(out).zip(offsets) {
-                    let color = linearize(pixel, table);
-                    *out = palette.closest(color.map(|v| round_clamp(f32::from(v) + offset)));
+                let pixels = pixels.zip(out).zip(offsets);
+                match palette.gray_table().filter(|_| self.plan.gray) {
+                    Some(closest) => {
+                        for ((pixel, out), offset) in pixels {
+                            let value = f32::from(table[usize::from(pixel[0])]);
+                            *out = closest[usize::from(round_clamp(value + offset) as u16)];
+                        }
+                    }
+                    None => {
+                        for ((pixel, out), offset) in pixels {
+                            let color = linearize(pixel, table);
+                            *out = nearest
+                                .find(color.map(|v| round_clamp(f32::from(v) + offset) as u16));
+                        }
+                    }
                 }
             }
             Kernel::Diffusion {
                 targets,
-                height,
                 serpentine,
+                ..
             } => {
-                diffuse_row(
-                    palette,
-                    targets,
-                    Window {
-                        rows: &mut self.rows,
-                        count: *height,
-                        width: self.width,
-                    },
-                    (y, self.height),
-                    *serpentine && y % 2 == 0,
-                    source,
-                    out,
-                );
+                let reverse = *serpentine && y % 2 == 0;
+                match &mut self.window {
+                    Window::Gray(rows) => {
+                        rows.fill(y, self.height, source, |p| {
+                            [f32::from(table[usize::from(p[0])])]
+                        });
+                        if let Some(step) = palette.gray_step() {
+                            // The most common case. Indexing by the comparison
+                            // avoids a branch that cannot be predicted.
+                            rows.diffuse(targets, y, reverse, out, |[v]| {
+                                let (index, value) = step.colors[usize::from(v >= step.threshold)];
+                                (index, [value])
+                            });
+                            return;
+                        }
+                        let closest = palette.gray_table().expect("the plan is gray");
+                        rows.diffuse(targets, y, reverse, out, |[v]| {
+                            let index = closest[usize::from(v as u16)];
+                            (index, [f32::from(palette.linear(index)[0])])
+                        });
+                    }
+                    Window::Color(rows) => {
+                        rows.fill(y, self.height, source, |p| {
+                            linearize(p, table).map(f32::from)
+                        });
+                        rows.diffuse(targets, y, reverse, out, |color| {
+                            let index = nearest.find(color.map(|v| v as u16));
+                            (index, palette.linear(index).map(f32::from))
+                        });
+                    }
+                    Window::None => unreachable!("diffusion always has a window"),
+                }
             }
         }
     }
 }
 
-/// The rows of a diffusion job that can still receive error.
-struct Window<'a> {
-    rows: &'a mut [Linear],
+/// Rows of linear pixels that can still receive error.
+#[derive(Debug)]
+enum Window {
+    None,
+    Gray(Rows<1>),
+    Color(Rows<3>),
+}
+
+/// Image row `y` is stored at `y % count`. Each row has a margin on both sides,
+/// so error that leaves the image needs no check: it lands there, or in a row
+/// that is overwritten before it is read.
+#[derive(Debug)]
+struct Rows<const N: usize> {
+    /// Whole numbers from 0 to 65535.
+    data: Vec<[f32; N]>,
     count: usize,
     width: usize,
+    margin: usize,
 }
 
-impl Window<'_> {
-    fn load(&mut self, y: usize, source: &[u8]) {
-        let table = linear_table();
-        let row = &mut self.rows[(y % self.count) * self.width..][..self.width];
-        let pixels = source[y * self.width * 4..][..self.width * 4].chunks_exact(4);
-        for (value, pixel) in row.iter_mut().zip(pixels) {
-            *value = linearize(pixel, table);
+impl<const N: usize> Rows<N> {
+    fn new(targets: &[Target], count: usize, width: usize) -> Self {
+        let margin = targets
+            .iter()
+            .map(|t| t.dx.unsigned_abs())
+            .max()
+            .unwrap_or(0);
+        Self {
+            data: vec![[0.0; N]; (width + 2 * margin) * count],
+            count,
+            width,
+            margin,
         }
     }
-}
 
-fn diffuse_row(
-    palette: &Palette,
-    targets: &[Target],
-    mut window: Window<'_>,
-    (y, image_height): (usize, usize),
-    reverse: bool,
-    source: &[u8],
-    out: &mut [u8],
-) {
-    let width = window.width;
-    // The first row fills the window. Later rows each add one at the bottom.
-    let first = if y == 0 { 0 } else { y + window.count - 1 };
-    for row in first..image_height.min(y + window.count) {
-        window.load(row, source);
+    /// Where the pixels of image row `y` start.
+    fn start(&self, y: usize) -> usize {
+        (y % self.count) * (self.width + 2 * self.margin) + self.margin
     }
 
-    // Resolve rows and direction once, so the pixel loop does no division.
-    let row_start = |row: usize| (row % window.count) * width;
-    let targets: Vec<(isize, usize, f32)> = targets
-        .iter()
-        .filter(|t| y + t.dy < image_height)
-        .map(|t| {
-            (
-                if reverse { -t.dx } else { t.dx },
-                row_start(y + t.dy),
-                t.weight,
-            )
-        })
-        .collect();
-    let current = row_start(y);
+    /// Loads the rows needed for row `y`. The first row fills the window, and
+    /// later ones each add one at the bottom.
+    fn fill(
+        &mut self,
+        y: usize,
+        image_height: usize,
+        source: &[u8],
+        convert: impl Fn(&[u8; 4]) -> [f32; N],
+    ) {
+        let first = if y == 0 { 0 } else { y + self.count - 1 };
+        for row in first..image_height.min(y + self.count) {
+            let start = self.start(row);
+            let pixels = &source.as_chunks::<4>().0[row * self.width..][..self.width];
+            for (value, pixel) in self.data[start..][..self.width].iter_mut().zip(pixels) {
+                *value = convert(pixel);
+            }
+        }
+    }
 
-    for i in 0..width {
-        let x = if reverse { width - 1 - i } else { i };
-        let old = window.rows[current + x];
-        let index = palette.closest(old);
-        out[x] = index;
+    /// Dithers row `y`. `closest` returns the index and value of a color.
+    fn diffuse(
+        &mut self,
+        targets: &[Target],
+        y: usize,
+        reverse: bool,
+        out: &mut [u8],
+        mut closest: impl FnMut([f32; N]) -> (u8, [f32; N]),
+    ) {
+        // Resolve rows and direction once, so the pixel loop does no division.
+        let targets: Vec<(isize, f32)> = targets
+            .iter()
+            .map(|t| {
+                let dx = if reverse { -t.dx } else { t.dx };
+                (self.start(y + t.dy) as isize + dx, t.weight)
+            })
+            .collect();
+        let current = self.start(y);
 
-        let new = palette.linear(index);
-        let error = [0, 1, 2].map(|c| (i32::from(old[c]) - i32::from(new[c])) as f32);
-        for &(dx, start, weight) in &targets {
-            // A negative column wraps to a huge number and fails the check.
-            let column = x.wrapping_add_signed(dx);
-            if column < width {
+        for i in 0..self.width {
+            let x = if reverse { self.width - 1 - i } else { i };
+            let old = self.data[current + x];
+            let (index, new) = closest(old);
+            out[x] = index;
+
+            let error: [f32; N] = std::array::from_fn(|c| old[c] - new[c]);
+            for &(start, weight) in &targets {
                 // Rounded after every addition, as upstream does.
-                let value = &mut window.rows[start + column];
-                for c in 0..3 {
-                    value[c] = round_clamp(f32::from(value[c]) + error[c] * weight);
-                }
+                let value = &mut self.data[x.wrapping_add_signed(start)];
+                *value = std::array::from_fn(|c| round_clamp(value[c] + error[c] * weight));
             }
         }
     }
