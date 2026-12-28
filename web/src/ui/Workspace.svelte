@@ -155,7 +155,7 @@
     display: grid;
     flex: 1 1 0;
     grid-template-rows: minmax(0, 1fr);
-    grid-template-columns: minmax(0, 1fr) 22.5rem;
+    grid-template-columns: minmax(0, 1fr) 24rem;
     min-height: 0;
   }
   .work,
@@ -167,6 +167,13 @@
   }
   .panel {
     border-left: 1px solid var(--rule);
+  }
+  @media (pointer: fine) {
+    .panel {
+      --height: 1.75rem;
+      --value: 3rem;
+      --label: 5.25rem;
+    }
   }
   .drop {
     position: fixed;
@@ -188,6 +195,12 @@
   @media (max-width: 1099px) {
     main {
       grid-template-columns: minmax(0, 1fr) 20rem;
+    }
+  }
+  /* With a mouse, just wide enough to put each control on one line. */
+  @media (min-width: 768px) and (max-width: 1099px) and (pointer: fine) {
+    main {
+      grid-template-columns: minmax(0, 1fr) 22rem;
     }
   }
   @media (max-width: 767px) {

@@ -63,6 +63,18 @@
   .note {
     padding-left: 1.5rem;
   }
+  @media (pointer: fine) {
+    @container panel (min-width: 18.5rem) {
+      div {
+        display: flex;
+        gap: 0.75rem;
+        align-items: center;
+      }
+      .note {
+        padding: 0;
+      }
+    }
+  }
   @media (pointer: coarse) {
     input {
       width: 1.25rem;

@@ -808,6 +808,13 @@ test("every screen passes the automatic checks", async () => {
   expect(session.state.document.mode).toBe("batch");
 });
 
+test("the default settings fit without scrolling", async () => {
+  await page.viewport(1440, 760);
+  await openImage();
+  const panel = button("1 Adjust").element().closest("section")!.parentElement!;
+  expect(panel.scrollHeight).toBeLessThanOrEqual(panel.clientHeight);
+});
+
 test("narrow and low windows", async () => {
   await page.viewport(375, 760);
   const { session } = await start();

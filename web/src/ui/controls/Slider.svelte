@@ -79,6 +79,25 @@
 
 <div class={["slider", { disabled }]}>
   <label for={uid}>{label}{percent ? ", %" : ""}</label>
+  <div class="track" style:--from={from} style:--to={to} style:--zero={zero}>
+    <span class="line"></span>
+    <span class="fill"></span>
+    {#if min < 0}<span class="tick"></span>{/if}
+    <input
+      id={uid}
+      type="range"
+      {min}
+      {max}
+      {disabled}
+      value={position}
+      aria-valuetext="{Math.round(position)} percent"
+      {onkeydown}
+      onpointerdown={() => (keyed = false)}
+      oninput={(event) => preview(event.currentTarget.valueAsNumber)}
+      onchange={() => (keyed ? wait() : commit())}
+      onblur={() => timer && commit()}
+    />
+  </div>
   <span class="reset">
     {#if value !== standard && !disabled}
       <IconButton
@@ -106,25 +125,6 @@
       return error;
     }}
   />
-  <div class="track" style:--from={from} style:--to={to} style:--zero={zero}>
-    <span class="line"></span>
-    <span class="fill"></span>
-    {#if min < 0}<span class="tick"></span>{/if}
-    <input
-      id={uid}
-      type="range"
-      {min}
-      {max}
-      {disabled}
-      value={position}
-      aria-valuetext="{Math.round(position)} percent"
-      {onkeydown}
-      onpointerdown={() => (keyed = false)}
-      oninput={(event) => preview(event.currentTarget.valueAsNumber)}
-      onchange={() => (keyed ? wait() : commit())}
-      onblur={() => timer && commit()}
-    />
-  </div>
   <Problem text={problem} />
 </div>
 
@@ -132,6 +132,7 @@
   .slider {
     display: grid;
     grid-template-columns: minmax(0, 1fr) var(--height) var(--value);
+    grid-auto-flow: dense;
     column-gap: 0.25rem;
     align-items: center;
   }
@@ -144,6 +145,7 @@
   .track {
     --thumb: 1rem;
     position: relative;
+    grid-row: 2;
     grid-column: 1 / -1;
     height: 1.75rem;
   }
@@ -215,6 +217,18 @@
   input:disabled::-moz-range-thumb {
     background: var(--control);
     box-shadow: none;
+  }
+  /* One line where there is room. A finger needs a longer slider. */
+  @media (pointer: fine) {
+    @container panel (min-width: 18.5rem) {
+      .slider {
+        grid-template-columns: var(--label) minmax(0, 1fr) var(--height) var(--value);
+      }
+      .track {
+        grid-row: 1;
+        grid-column: 2;
+      }
+    }
   }
   @media (pointer: coarse) {
     .track {

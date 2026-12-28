@@ -51,7 +51,7 @@
     align-items: center;
     justify-content: center;
     min-height: calc(var(--height) - 2px);
-    padding: 0 0.25rem;
+    padding: 0 0.5rem;
     font-weight: 500;
   }
   label:hover span {

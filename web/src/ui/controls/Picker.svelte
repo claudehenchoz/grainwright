@@ -35,6 +35,7 @@
   $effect(() => {
     if (!open) return;
     list?.focus();
+    list?.scrollIntoView({ block: "nearest" });
   });
   $effect(() => {
     if (open) list?.children[active]?.scrollIntoView({ block: "nearest" });
@@ -119,6 +120,7 @@
 
 <style>
   .picker {
+    position: relative;
     min-width: 0;
   }
   button {
@@ -132,10 +134,15 @@
     border-color: var(--ink);
   }
   ul {
+    position: absolute;
+    z-index: 1;
+    top: 100%;
+    right: 0;
+    width: max(100%, min(18rem, 100cqw));
     max-height: 20rem;
     overflow-y: auto;
     border: 1px solid var(--ink);
-    border-top: 0;
+    background: var(--paper);
   }
   li {
     display: grid;

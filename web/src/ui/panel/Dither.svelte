@@ -103,7 +103,7 @@
 </script>
 
 <div class="stack">
-  <Strip {method} strength={recipe.strength} {palette} recolor={recipe.recolor} />
+  <Strip {method} strength={recipe.strength} {palette} recolor={recipe.recolor} height={28} />
 
   <Switch label="Method" options={METHODS} value={method.kind} onchoose={setMethod} />
 

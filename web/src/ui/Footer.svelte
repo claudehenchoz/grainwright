@@ -70,7 +70,7 @@
     display: grid;
     flex-shrink: 0;
     gap: 0.5rem;
-    padding: 0.75rem var(--pad) calc(0.75rem + env(safe-area-inset-bottom));
+    padding: 0.5rem var(--pad) calc(0.5rem + env(safe-area-inset-bottom));
     border-top: 1px solid var(--rule);
     /* The same gutter as the panel above, so that both have the same width. */
     overflow: hidden auto;
@@ -89,6 +89,7 @@
     gap: 0.5rem;
   }
   .buttons .button {
+    min-height: max(2rem, var(--height));
     flex: 1 1 auto;
   }
   progress {

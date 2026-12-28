@@ -68,11 +68,12 @@ Calculated contrast on `paper` and `surround` is at least 4.5:1 for all text and
 ## 4. Grid, shape, and motion
 
 - **Spacing** uses multiples of 8 px, with 4 px for tight pairs. Panel padding is 24 px.
-- **Control rows** have a 112 px label and a flexible control. Sliders put the label, reset button, and a 56 px value on the first line and use the full width below, because a slider beside its label would be too short for 200 steps. Every row aligns to these edges, which is what gives the panel its order.
+- **The panel is compact with a mouse**, so that the default settings fit in a 760 px high window without scrolling. Controls are 28 px high, and each slider is one line: an 84 px label, the slider, reset, and a 48 px value. Width and height share a line, as do the palette source and preset, and upscale and export size.
+- **With touch**, the panel is roomier, and sliders use the full width below their label.
 - **Corners** are square everywhere, including slider handles.
 - **Rules, not cards.** Sections are separated by a 1 px `rule` and space. Never put a bordered box inside another.
 - **No shadows, blur, gradients, or glow.** Popovers and dialogs have a 1 px `ink` border.
-- **Control height** is 32 px with a mouse, and 44 px when `pointer: coarse` matches.
+- **Control height** outside the panel is 32 px with a mouse. With touch it is 44 px everywhere, when `pointer: coarse` matches.
 - **Motion** is limited to 100 ms color changes on hover and press. Panels and dialogs appear instantly, as do image updates. With `prefers-reduced-motion`, remove the color transitions too.
 
 ## 5. Icons
@@ -118,7 +119,7 @@ Use **`@geist-ui/icons` 1.0.2** (MIT), from the community Geist UI project.
 +-----------------------------------------------+------------------+
 | Original   -  200%  +   Fit   100%            | [ Export image ] |  56
 +-----------------------------------------------+------------------+
-                                                       360 px
+                                                       384 px
 ```
 
 - The panel scrolls on its own. Its footer is fixed, so **the primary action is always in the same place**.
@@ -129,7 +130,7 @@ Use **`@geist-ui/icons` 1.0.2** (MIT), from the community Geist UI project.
 
 ### Tablet, 768 to 1099 px
 
-Same layout with a 320 px panel and a 96 px label column. **Start batch**, theme, and About move into a "More" menu.
+Same layout with a 320 px panel, or 352 px with a mouse. **Start batch**, theme, and About move into a "More" menu.
 
 ### Phone, below 768 px
 
@@ -189,7 +190,7 @@ Nothing becomes a batch unless the user presses that button or **Start batch**.
 |---|---|---|---|
 | Width, Height | Two number fields with a link toggle | 1 to 32,767 | Linked by default. While linked, editing one sets the other to `null` and shows the calculated value. |
 | Grayscale | Checkbox | | If a gray palette forces it, show it checked and disabled, with "On because the palette is gray". |
-| Saturation | Slider | -100 to 100 | Disabled when grayscale is on |
+| Saturation | Slider | -100 to 100 | Disabled when grayscale is on, with "Saturation is not used" beside that checkbox |
 | Contrast | Slider | -100 to 100 | |
 | Brightness | Slider | -100 to 100 | |
 | Rotate using photo data | Checkbox | | EXIF orientation. Shown only for formats that can contain it. |
@@ -222,11 +223,11 @@ In batch mode, an empty width or height reads "Auto", and a note says "Applies t
 - A "Colors" menu: 2, 4, 8, 16, 32, 64, 128, or 256.
 - The resulting swatches, read-only, with a **Keep these colors** button that turns them into a fixed palette. In a batch, add: "Each frame gets its own colors. Keep these colors to use the same ones for every frame."
 
-**Recolor** is a checkbox, with "Swap colors after dithering". When on, each color row gains a second swatch, hex field, and opacity field. It starts with the same colors as the palette. Adding or removing a color changes both lists in one step.
+**Recolor** is a checkbox. When on, a note says "Colors are swapped after dithering.", and each color row gains a second swatch, hex field, and opacity field. It starts with the same colors as the palette. Adding or removing a color changes both lists in one step.
 
 ### 3 Dither
 
-At the top is a full-width, 32 px high **tone strip**, drawn with the current method, strength, and palette. It ignores the adjustments and is updated together with the image.
+At the top is a full-width, 28 px high **tone strip**, drawn with the current method, strength, and palette. It ignores the adjustments and is updated together with the image.
 
 **Method** is a four-part switch: **Diffusion**, **Ordered**, **Bayer**, **Random**. Switching back to a method during the session restores the values last used for it.
 
@@ -246,7 +247,7 @@ At the top is a full-width, 32 px high **tone strip**, drawn with the current me
 
 ### 4 Output
 
-- **Upscale:** a stepper from 1x, with "Repeats each pixel so the pattern stays sharp".
+- **Upscale:** a stepper from 1x, with the tooltip "Repeats each pixel so the pattern stays sharp".
 - **Export size:** the final dimensions, read-only. If it exceeds the limits, say so here and disable Export.
 
 ## 10. Batch mode

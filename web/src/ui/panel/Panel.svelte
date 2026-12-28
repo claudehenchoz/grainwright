@@ -66,7 +66,7 @@
           >
             <span class="mono">{index + 1}</span>
             <span class="name">{name}</span>
-            <Icon name="chevronDown" size={20} />
+            <Icon name="chevronDown" />
           </button>
         </h2>
         {#if !closed[id]}<div class="body"><Section /></div>{/if}
@@ -92,8 +92,9 @@
     grid-template-columns: 1.5rem 1fr auto;
     align-items: baseline;
     width: 100%;
-    min-height: 3.5rem;
-    padding: 1rem var(--pad);
+    align-content: center;
+    min-height: max(2rem, var(--height));
+    padding: 0 var(--pad);
     border: 0;
     background: none;
     text-align: left;
@@ -112,15 +113,15 @@
     rotate: none;
   }
   .name {
-    font-size: 1.25rem;
+    font-size: 1rem;
     font-weight: 600;
-    line-height: 1.5rem;
   }
   .body {
-    padding: 0 var(--pad) 1.5rem;
+    container: panel / inline-size;
+    margin: 0 var(--pad) max(0.25rem, var(--height) - 2rem);
   }
   [role="tabpanel"] .body {
-    padding-top: 1rem;
+    margin-top: 1rem;
   }
   .tabs {
     display: grid;

@@ -91,27 +91,26 @@
     label="Grayscale"
     checked={gray}
     disabled={forced}
-    note={forced ? "On because the palette is gray" : undefined}
+    note={forced
+      ? "On because the palette is gray"
+      : gray
+        ? "Saturation is not used"
+        : undefined}
     onchange={(grayscale) => {
       // Without this, a saturation of -100 would keep it on.
       const saturation = !grayscale && recipe.saturation === -100 ? 0 : recipe.saturation;
       app.apply({ grayscale, saturation });
     }}
   />
-  <div>
-    <Slider
-      label="Saturation"
-      value={recipe.saturation}
-      standard={0}
-      min={-100}
-      max={100}
-      disabled={gray && recipe.saturation !== -100}
-      onpreview={(saturation) => app.session.preview({ saturation })}
-    />
-    {#if gray && recipe.saturation !== -100}
-      <p class="note">Not used while the image is gray</p>
-    {/if}
-  </div>
+  <Slider
+    label="Saturation"
+    value={recipe.saturation}
+    standard={0}
+    min={-100}
+    max={100}
+    disabled={gray && recipe.saturation !== -100}
+    onpreview={(saturation) => app.session.preview({ saturation })}
+  />
   <Slider
     label="Contrast"
     value={recipe.contrast}
@@ -163,6 +162,17 @@
   }
   .reset {
     grid-area: reset;
+    min-width: var(--height);
     min-height: var(--height);
+  }
+  @media (pointer: fine) {
+    @container panel (min-width: 18.5rem) {
+      .size {
+        grid-template:
+          "width width-field height height-field link reset" auto / auto minmax(0, 1fr)
+          auto minmax(0, 1fr) auto auto;
+        gap: 0.375rem;
+      }
+    }
   }
 </style>

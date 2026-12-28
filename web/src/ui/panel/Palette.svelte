@@ -96,21 +96,39 @@
 </script>
 
 <div class="stack">
-  <Switch label="Palette source" options={SOURCES} value={palette.kind} onchoose={setSource} />
+  <div class="source">
+    <Switch label="Palette source" options={SOURCES} value={palette.kind} onchoose={setSource} />
+    {#if palette.kind === "fixed"}
+      <Picker
+        label="Preset"
+        options={PRESETS}
+        value={preset?.id ?? null}
+        current={preset?.name ?? "Your own colors"}
+        onpreview={(p: Preset) => app.session.preview(patch(p.colors, p.recolor))}
+        onchoose={(p: Preset) => app.apply(patch(p.colors, p.recolor))}
+        oncancel={() => app.session.cancelPreview()}
+      >
+        {#snippet picture(p)}<Swatches small colors={p.recolor ?? p.colors} />{/snippet}
+      </Picker>
+    {:else}
+      <div class="count">
+        <label for="{uid}-count">Colors</label>
+        <select
+          id="{uid}-count"
+          class="field"
+          value={palette.count}
+          onchange={(event) => {
+            const count = Number(event.currentTarget.value) as (typeof COUNTS)[number];
+            app.apply({ palette: { kind: "auto", count } });
+          }}
+        >
+          {#each COUNTS as count (count)}<option value={count}>{count}</option>{/each}
+        </select>
+      </div>
+    {/if}
+  </div>
 
   {#if palette.kind === "fixed"}
-    <Picker
-      label="Preset"
-      options={PRESETS}
-      value={preset?.id ?? null}
-      current={preset?.name ?? "Your own colors"}
-      onpreview={(p: Preset) => app.session.preview(patch(p.colors, p.recolor))}
-      onchoose={(p: Preset) => app.apply(patch(p.colors, p.recolor))}
-      oncancel={() => app.session.cancelPreview()}
-    >
-      {#snippet picture(p)}<Swatches small colors={p.recolor ?? p.colors} />{/snippet}
-    </Picker>
-
     {#if colors.length > MAX_ROWS}
       <div class="grid" role="group" aria-label="Colors">
         {#each colors as color, index (index)}
@@ -191,7 +209,13 @@
       >
         Edit as text
       </button>
+      <Check
+        label="Recolor"
+        checked={recolor !== null}
+        onchange={(on) => app.apply({ recolor: on ? opaque(colors) : null })}
+      />
     </div>
+    {#if recolor}<p class="note">Colors are swapped after dithering.</p>{/if}
     {#if colors.length >= 256}<p class="note">256 colors is the maximum.</p>{/if}
 
     {#if text !== null}
@@ -215,28 +239,7 @@
         </div>
       </div>
     {/if}
-
-    <Check
-      label="Recolor"
-      note="Swap colors after dithering"
-      checked={recolor !== null}
-      onchange={(on) => app.apply({ recolor: on ? opaque(colors) : null })}
-    />
   {:else}
-    <div class="row">
-      <label for="{uid}-count">Colors</label>
-      <select
-        id="{uid}-count"
-        class="field"
-        value={palette.count}
-        onchange={(event) => {
-          const count = Number(event.currentTarget.value) as (typeof COUNTS)[number];
-          app.apply({ palette: { kind: "auto", count } });
-        }}
-      >
-        {#each COUNTS as count (count)}<option value={count}>{count}</option>{/each}
-      </select>
-    </div>
     {#if app.state.resolvedPalette}
       {const found = $derived(app.state.resolvedPalette)}
       <div role="img" aria-label="Colors found: {found.map(hex).join(', ')}">
@@ -279,9 +282,25 @@
     border: 2px solid var(--paper);
     outline: 2px solid var(--ink);
   }
+  .source {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .source > :global(:last-child) {
+    flex: 1 1 9rem;
+  }
+  .count {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+  }
   .colors {
     display: grid;
-    gap: 0.5rem;
+    gap: 0.25rem 0.75rem;
+  }
+  .colors:not(.two) {
+    grid-template-columns: repeat(auto-fill, minmax(calc(2 * var(--height) + 4.75rem), 1fr));
   }
   .color,
   .heads,

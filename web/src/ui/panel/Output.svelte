@@ -13,7 +13,7 @@
 </script>
 
 <div class="stack">
-  <div class="row">
+  <div class="upscale" title="Repeats each pixel so the pattern stays sharp">
     <label for="{uid}-upscale">Upscale</label>
     <div class="stepper">
       <IconButton
@@ -39,15 +39,14 @@
         onclick={() => app.apply({ upscale: upscale + 1 })}
       />
     </div>
-  </div>
-  <Problem text={problem} />
-  <p class="note">Repeats each pixel so the pattern stays sharp</p>
-  <div class="row">
-    <span>Export size</span>
-    <span class="mono end">
-      {#if size}{size.width.toLocaleString("en-US")} x {size.height.toLocaleString("en-US")}{/if}
+    <span class="size">
+      <span class="name">Export size</span>
+      <span class="mono">
+        {#if size}{size.width.toLocaleString("en-US")} x {size.height.toLocaleString("en-US")}{/if}
+      </span>
     </span>
   </div>
+  <Problem text={problem} />
   {#if app.exportTooLarge}
     <Problem
       text="This is too large to export. The limit is 64 megapixels and 32,767 pixels per side."
@@ -61,7 +60,36 @@
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 0.25rem;
   }
-  .end {
-    text-align: right;
+  .upscale {
+    display: grid;
+    grid-template-columns: var(--label) minmax(0, 1fr);
+    gap: 0.25rem 0.5rem;
+    align-items: center;
+  }
+  .size {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    justify-content: space-between;
+    min-height: var(--height);
+  }
+  @media (pointer: fine) {
+    @container panel (min-width: 18.5rem) {
+      .upscale {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+      }
+      .stepper {
+        grid-template-columns: auto 3rem auto;
+        justify-content: start;
+      }
+      .size {
+        grid-column: auto;
+        font-size: 0.75rem;
+      }
+      .name {
+        position: absolute;
+        clip-path: inset(50%);
+      }
+    }
   }
 </style>
