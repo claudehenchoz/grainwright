@@ -9,8 +9,8 @@
     if (next) root.dataset.theme = next;
     else delete root.dataset.theme;
     try {
-      if (next) localStorage.setItem("theme", next);
-      else localStorage.removeItem("theme");
+      if (next) localStorage.setItem("grainwright-theme", next);
+      else localStorage.removeItem("grainwright-theme");
     } catch {
       // Storage can be blocked. The choice then lasts until the page closes.
     }

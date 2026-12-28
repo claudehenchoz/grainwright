@@ -4,7 +4,7 @@
   import Dialog from "../controls/Dialog.svelte";
 
   const app = getApp();
-  // Set when building, because the address is not known yet.
+  // Set by .github/workflows/pages.yml.
   const source: string | undefined = import.meta.env.VITE_SOURCE_URL;
 </script>
 
