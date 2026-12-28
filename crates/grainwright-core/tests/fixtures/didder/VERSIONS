@@ -1,0 +1,5 @@
+didder 408a18aef878b456fe5cdbec406070fd5bd5c2d2
+github.com/makeworld-the-better-one/dither/v2 v2.4.0
+github.com/disintegration/imaging v1.6.2
+github.com/joshdk/quantize v0.0.0-20171110221748-65999d3a4c76
+go version go1.27.5-X:nodwarf5 linux/amd64

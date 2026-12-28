@@ -1,0 +1,14 @@
+[package]
+name = "grainwright-core"
+description = "Image dithering engine for Grainwright"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "GPL-3.0-or-later AND MPL-2.0"
+publish = false
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+png = "0.18"

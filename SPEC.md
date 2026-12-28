@@ -1,6 +1,6 @@
 # Grainwright specification (engine and session)
 
-Status: draft 3, 2026-12-28.
+Status: draft 4, 2026-12-28. Milestone 1 is done.
 
 This document covers everything below the visual interface: image import, the processing pipeline, dithering, undo history, scheduling, and export. Layout, controls, and visual design are in [DESIGN.md](DESIGN.md). Section 10 defines the API that the UI is built on.
 
@@ -302,14 +302,14 @@ Transparent pixels take part in diffusion using their stored RGB, as upstream do
 
 ## 7. Intentional differences from didder
 
-These come from reading upstream's source. The rows marked * describe didder behavior that has not been confirmed by running it; confirm them when building the fixtures.
+These come from reading upstream's source. The rows marked * were also confirmed by running didder at the pinned commit.
 
 | Case | didder | Grainwright |
 |---|---|---|
 | Strength 0 | Treated as 100% | No dithering, only closest-color matching |
 | Recolor on a transparent image * | Replaces the image's alpha | Combines both alphas |
 | Recolor on semi-transparent pixels * | Rounding can prevent a match, giving the first recolor entry | Uses the index, so it is always correct |
-| Grayscale file with a color palette * | PNG output can stay gray | Outputs the palette's colors |
+| Grayscale file with a color palette * | PNG output stays gray | Outputs the palette's colors |
 | `Sierra2` * | Documented, but missing from the lookup table | Accepted |
 | Automatic palette with transparency | Transparent pixels count as black | Fully transparent pixels are ignored |
 | Palette size | No limit for PNG | 256 colors |
@@ -522,7 +522,7 @@ If the worker crashes, the session restarts it, reloads the current source, and 
 
 ## 11. Testing
 
-1. **Upstream test images.** Run the core against `dither`'s images in `images/input` and compare with `images/output`. Leave out the random-noise ones. Some of these images are transparent, so compare RGB only where alpha is 255, and compare alpha everywhere.
+1. **Upstream test images.** Run the core against `dither`'s images in `images/input` and compare with `images/output`. Leave out the random-noise ones. Download the "peppers" photo and the images made from it instead of committing them, because its license is not stated. Some of these images are transparent, so compare RGB only where alpha is 255, and compare alpha everywhere.
 2. **didder fixtures.** A script builds didder at the pinned commit and generates outputs for every built-in matrix, all special Bayer sizes and several others, serpentine on and off, strengths of -1, 0.64, and 1, each adjustment, resizing up and down, recolor, and automatic palettes. Commit the outputs so that normal test runs do not need Go. Inputs must be opaque, 8-bit RGB PNGs. Include animated GIFs with fixed and automatic palettes, and compare their frames, delays, and loop counts.
 3. **Comparison rule.** Decoded pixels must match exactly for 1 and 2, apart from the differences in section 7. File bytes do not need to match.
 4. **Property tests.** Slice size never changes the output, every output color is in the palette, and SIMD matches scalar code.

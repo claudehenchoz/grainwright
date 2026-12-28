@@ -1,0 +1,67 @@
+# name	input	palette	recolor	strength	method
+ordered-ClusteredDot4x4	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	odm ClusteredDot4x4
+ordered-ClusteredDotDiagonal8x8	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	odm ClusteredDotDiagonal8x8
+ordered-Vertical5x3	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	odm Vertical5x3
+ordered-Horizontal3x5	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	odm Horizontal3x5
+ordered-ClusteredDotDiagonal6x6	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	odm ClusteredDotDiagonal6x6
+ordered-ClusteredDotDiagonal8x8_2	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	odm ClusteredDotDiagonal8x8_2
+ordered-ClusteredDotDiagonal16x16	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	odm ClusteredDotDiagonal16x16
+ordered-ClusteredDot6x6	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	odm ClusteredDot6x6
+ordered-ClusteredDotSpiral5x5	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	odm ClusteredDotSpiral5x5
+ordered-ClusteredDotHorizontalLine	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	odm ClusteredDotHorizontalLine
+ordered-ClusteredDotVerticalLine	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	odm ClusteredDotVerticalLine
+ordered-ClusteredDot8x8	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	odm ClusteredDot8x8
+ordered-ClusteredDot6x6_2	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	odm ClusteredDot6x6_2
+ordered-ClusteredDot6x6_3	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	odm ClusteredDot6x6_3
+ordered-ClusteredDotDiagonal8x8_3	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	odm ClusteredDotDiagonal8x8_3
+diffusion-Simple2D	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm Simple2D
+diffusion-Simple2D-serpentine	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm -s Simple2D
+diffusion-FloydSteinberg	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm FloydSteinberg
+diffusion-FloydSteinberg-serpentine	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm -s FloydSteinberg
+diffusion-FalseFloydSteinberg	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm FalseFloydSteinberg
+diffusion-FalseFloydSteinberg-serpentine	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm -s FalseFloydSteinberg
+diffusion-JarvisJudiceNinke	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm JarvisJudiceNinke
+diffusion-JarvisJudiceNinke-serpentine	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm -s JarvisJudiceNinke
+diffusion-Atkinson	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm Atkinson
+diffusion-Atkinson-serpentine	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm -s Atkinson
+diffusion-Stucki	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm Stucki
+diffusion-Stucki-serpentine	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm -s Stucki
+diffusion-Burkes	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm Burkes
+diffusion-Burkes-serpentine	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm -s Burkes
+diffusion-Sierra	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm Sierra
+diffusion-Sierra-serpentine	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm -s Sierra
+diffusion-TwoRowSierra	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm TwoRowSierra
+diffusion-TwoRowSierra-serpentine	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm -s TwoRowSierra
+diffusion-SierraLite	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm SierraLite
+diffusion-SierraLite-serpentine	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm -s SierraLite
+diffusion-StevenPigeon	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm StevenPigeon
+diffusion-StevenPigeon-serpentine	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	edm -s StevenPigeon
+bayer-3x3	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	bayer 3x3
+bayer-5x3	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	bayer 5x3
+bayer-3x5	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	bayer 3x5
+bayer-1x2	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	bayer 1x2
+bayer-2x1	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	bayer 2x1
+bayer-1x8	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	bayer 1x8
+bayer-8x1	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	bayer 8x1
+bayer-2x2	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	bayer 2x2
+bayer-4x4	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	bayer 4x4
+bayer-8x8	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	bayer 8x8
+bayer-2x16	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	bayer 2x16
+bayer-16x2	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	bayer 16x2
+bayer-32x8	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	bayer 32x8
+bayer-64x64	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	1	bayer 64x64
+strength-1-bayer	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	-1	bayer 4x4
+strength-1-ordered	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	-1	odm ClusteredDot8x8
+strength-1-diffusion	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	-1	edm -s Stucki
+strength0.64-bayer	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	0.64	bayer 4x4
+strength0.64-ordered	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	0.64	odm ClusteredDot8x8
+strength0.64-diffusion	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	0.64	edm -s Stucki
+strength0.2-bayer	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	0.2	bayer 4x4
+strength0.2-ordered	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	0.2	odm ClusteredDot8x8
+strength0.2-diffusion	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	0.2	edm -s Stucki
+gray-bayer	gray	000000,FFFFFF	-	1	bayer 3x5
+recolor-bayer	gray	000000,555555,AAAAAA,FFFFFF	0F380F,306230,8BAC0F,9BBC0F	1	bayer 3x5
+gray-ordered	gray	000000,FFFFFF	-	1	odm ClusteredDot6x6
+recolor-ordered	gray	000000,555555,AAAAAA,FFFFFF	0F380F,306230,8BAC0F,9BBC0F	1	odm ClusteredDot6x6
+gray-diffusion	gray	000000,FFFFFF	-	1	edm -s FloydSteinberg
+recolor-diffusion	gray	000000,555555,AAAAAA,FFFFFF	0F380F,306230,8BAC0F,9BBC0F	1	edm -s FloydSteinberg
