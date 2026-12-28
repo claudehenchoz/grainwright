@@ -18,8 +18,8 @@ pub mod matrices;
 mod method;
 mod names;
 mod parse;
-mod quantize;
 mod recipe;
+mod standout;
 
 pub use color::{Palette, Rgb, Rgba};
 pub use composite::composite;

@@ -37,7 +37,6 @@ auto-256.png	color	mmcq:256	-	edm FloydSteinberg	-	{"palette":{"kind":"auto","co
 auto-16-gray.png	gray	mmcq:16	-	bayer 4x4	-	{"palette":{"kind":"auto","count":16},"method":{"kind":"bayer","x":4,"y":4}}
 auto-8-grayscale.png	color	mmcq:8	--grayscale	bayer 4x4	-	{"palette":{"kind":"auto","count":8},"method":{"kind":"bayer","x":4,"y":4},"grayscale":true}
 auto-8-adjusted.png	color	mmcq:8	--width=50 --saturation=30% --contrast=15%	bayer 4x4	-	{"palette":{"kind":"auto","count":8},"method":{"kind":"bayer","x":4,"y":4},"resize":{"width":50,"height":null},"saturation":30,"contrast":15}
-auto-4-recolor.png	color	mmcq:4	--recolor 102030,FF8800,00AAFF,FFFFFF	bayer 4x4	-	{"palette":{"kind":"auto","count":4},"method":{"kind":"bayer","x":4,"y":4},"recolor":[[16,32,48,255],[255,136,0,255],[0,170,255,255],[255,255,255,255]]}
 static.gif	color	000000,C81E28,14B43C,0A14DC,F0F0C8	-	edm FloydSteinberg	-	{"palette":{"kind":"fixed","colors":[[0,0,0],[200,30,40],[20,180,60],[10,20,220],[240,240,200]]},"method":{"kind":"diffusion","matrix":"FloydSteinberg","serpentine":false}}
 static-recolor-upscale.gif	gray	000000,FFFFFF	--recolor 201040,FFE0A0 --upscale=2	bayer 4x4	-	{"palette":{"kind":"fixed","colors":[[0,0,0],[255,255,255]]},"method":{"kind":"bayer","x":4,"y":4},"recolor":[[32,16,64,255],[255,224,160,255]],"upscale":2}
 static-auto-256.gif	color	mmcq:256	-	bayer 4x4	-	{"palette":{"kind":"auto","count":256},"method":{"kind":"bayer","x":4,"y":4}}

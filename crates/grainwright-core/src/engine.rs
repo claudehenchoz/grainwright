@@ -4,8 +4,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::adjust::{self, Adjustments};
-use crate::quantize::MedianCut;
 use crate::recipe::PaletteSource;
+use crate::standout::StandoutColors;
 use crate::{Error, Image, Job, Method, Palette, Recipe, Rendered, Rgb, Rgba, composite};
 
 /// Renders one image with changing recipes.
@@ -62,7 +62,7 @@ struct Resolved {
 
 #[derive(Debug)]
 enum PaletteState {
-    Building(MedianCut),
+    Building(StandoutColors),
     Ready(Palette),
 }
 
@@ -262,16 +262,14 @@ impl Engine {
                     PaletteState::Ready(Palette::new(colors).expect(checked))
                 }
                 &PaletteSource::Auto { count } => {
-                    PaletteState::Building(MedianCut::new(image, count))
+                    PaletteState::Building(StandoutColors::new(image, count))
                 }
             },
         });
         let palette = match &mut palette.state {
             PaletteState::Ready(palette) => palette,
-            PaletteState::Building(cut) => {
-                if let Some(colors) = cut.step() {
-                    palette.state = PaletteState::Ready(Palette::new(&colors).expect(checked));
-                }
+            PaletteState::Building(colors) => {
+                palette.state = PaletteState::Ready(Palette::new(&colors.pick()).expect(checked));
                 return nothing;
             }
         };

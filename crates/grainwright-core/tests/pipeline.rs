@@ -3,13 +3,18 @@
 //! Compares whole files with ones made by didder: every pipeline stage, PNG,
 //! GIF, and animations. `tools/fixtures/generate.sh` creates them from
 //! `pipeline.tsv`.
+//!
+//! Grainwright picks other colors from an image than didder does, so those cases
+//! use the colors in didder's file.
 
 mod common;
 
-use std::fs;
+use std::{collections::BTreeSet, fs};
 
 use common::{difference, fixture};
-use grainwright_core::{AnimationWriter, Image, PngCompression, Recipe, decode, frame_delay};
+use grainwright_core::{
+    AnimationWriter, Image, PaletteSource, PngCompression, Recipe, decode, frame_delay,
+};
 use serde_json::Value;
 
 /// Everything a viewer would see in a file.
@@ -55,9 +60,18 @@ fn recipe(changes: &str) -> Recipe {
 }
 
 fn check(file: &str, inputs: &str, animation: &str, recipe: &Recipe) -> Result<(), String> {
+    let expected = contents(&fs::read(fixture(&format!("didder/output/{file}"))).unwrap());
     let frames: Vec<_> = (0..)
         .zip(inputs.split(','))
         .map(|(i, input)| {
+            let mut recipe = recipe.clone();
+            if let PaletteSource::Auto { .. } = recipe.palette {
+                let (pixels, _) = &expected.frames[i as usize];
+                let colors: BTreeSet<_> = pixels.chunks(4).map(|p| [p[0], p[1], p[2]]).collect();
+                recipe.palette = PaletteSource::Fixed {
+                    colors: colors.into_iter().collect(),
+                };
+            }
             let bytes = fs::read(fixture(&format!("didder/input/{input}.png"))).unwrap();
             recipe
                 .render(&decode(&bytes, true).unwrap().image, i)
@@ -81,7 +95,6 @@ fn check(file: &str, inputs: &str, animation: &str, recipe: &Recipe) -> Result<(
     };
 
     let actual = contents(&actual);
-    let expected = contents(&fs::read(fixture(&format!("didder/output/{file}"))).unwrap());
     if actual.size != expected.size {
         return Err(format!(
             "size {:?} instead of {:?}",

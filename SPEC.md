@@ -32,7 +32,6 @@ This document covers everything below the visual interface: image import, the pr
 | [makew0rld/didder](https://github.com/makew0rld/didder) | `408a18a` | Pipeline order, options, validation | GPL-3.0 |
 | [makew0rld/dither](https://github.com/makew0rld/dither) | `6055917` | Algorithms, matrices, test images | MPL-2.0 |
 | [disintegration/imaging](https://github.com/disintegration/imaging) | v1.6.2 | Resize and adjustments | MIT |
-| [joshdk/quantize](https://github.com/joshdk/quantize) | `65999d3` | Automatic palettes | MIT |
 
 didder's `go.mod` pins dither v2.4.0, which is older than the commit above. The fixture generator (section 11) must record the versions it actually used.
 
@@ -40,7 +39,7 @@ didder's `go.mod` pins dither v2.4.0, which is older than the commit above. The 
 
 - `dither` is MPL-2.0 and does not carry the "Incompatible With Secondary Licenses" notice, so ported code may be combined with GPL code. Files containing ported code or matrix tables keep an MPL-2.0 notice; the project as a whole is distributed under GPL-3.0-or-later.
 - didder states only "GPL v3.0", without "or later". Do not copy or translate its code, because that could limit the combined work to GPLv3 only. Implement its behavior from this spec.
-- Keep the MIT notices for anything ported from `imaging` or `quantize`.
+- Keep the MIT notices for anything ported from `imaging`.
 - Add a `LICENSE` file, SPDX headers, and a third-party notices file. The published site must link to its source code and include the notices.
 
 ## 2. Architecture
@@ -198,14 +197,16 @@ This stage runs if any of these is true:
 
 ### 5.4 Automatic palette
 
-Median cut over the output of stage 5, producing exactly `count` colors:
+The colors that stand out most in the output of stage 5, exactly `count` of them. didder uses median cut, which averages large groups of pixels. With few colors, that gives dull palettes with little contrast, and dithering cannot mix a color that lies outside the palette.
 
-1. List pixels column by column (x outer, y inner), leaving out fully transparent ones.
-2. For each group, find the channel with the largest range. Ties go to red, then green, then blue.
-3. **Stably** sort the group by that channel and split it at `floor(len/2)`.
-4. Repeat for log2(count) levels, then average each group using integer division. An empty group gives black.
+1. Leave out fully transparent pixels. If the image has no more than `count` different colors, use exactly those.
+2. Group the rest into 32x32x32 boxes. Each candidate is the average of a filled box and its direct neighbors. Leave out candidates that fewer than 1 in 2,000 pixels belong to, so that noise is not picked.
+3. Pick the darkest and the lightest candidate, by Oklab lightness.
+4. Repeatedly pick the candidate whose closest picked color is farthest away in Oklab.
+5. If there are too few candidates, continue with the averages of all filled boxes, and then with every color in the image.
+6. Sort the palette from dark to light. If it is still too short, repeat the last color, so that recolor positions stay valid.
 
-The stable order affects the result. A counting sort per level preserves it in linear time. Duplicate colors are possible and are kept, so recolor positions stay valid.
+With 2 colors, this gives the darkest and lightest tones, which are often close to black and white.
 
 The resolved palette is reported with each render but is not stored in the recipe. The UI can offer to convert it to a fixed palette.
 
@@ -311,6 +312,7 @@ These come from reading upstream's source. The rows marked * were also confirmed
 | Recolor on semi-transparent pixels * | Rounding can prevent a match, giving the first recolor entry | Uses the index, so it is always correct |
 | Grayscale file with a color palette * | PNG output stays gray | Outputs the palette's colors |
 | `Sierra2` * | Documented, but missing from the lookup table | Accepted |
+| Automatic palette | Median cut | Colors that stand out (section 5.4) |
 | Automatic palette with transparency | Transparent pixels count as black | Fully transparent pixels are ignored |
 | Palette size | No limit for PNG | 256 colors |
 | Upscaled animation without recolor * | Fails with an error | Works |
@@ -341,7 +343,7 @@ These come from reading upstream's source. The rows marked * were also confirmed
 - Finished rows are sent as they become available, so large images appear from the top down. Rows are adjusted shortly before they are dithered, so that the first ones appear soon.
 - **During a drag**, a render may run for up to 400 ms before a newer preview replaces it. Otherwise a fast drag would restart rendering forever and show nothing. Recording the change, undoing it, or changing the output size replaces the render at once. On the laptop in section 8.4, a 1920x1080 image with 4 colors is redrawn completely 3 to 4 times per second during a drag. At 12 megapixels, only the top part follows the drag.
 - The last completed image stays visible until new rows arrive.
-- Resizing, and each level of an automatic palette, run in one piece. At 12 megapixels they take about 230 ms and up to 90 ms in native code, so a newer request may wait that long. Every other stage can be interrupted.
+- Resizing, and each of the two steps of an automatic palette, run in one piece. At 12 megapixels they take about 230 ms and up to 60 ms in native code, so a newer request may wait that long. Every other stage can be interrupted.
 - Requests are numbered. The worker drops renders that have been replaced, and `EngineClient` on the main thread drops messages about them that were already on their way.
 - A render whose recipe is not valid reports an error and draws nothing. The render before it has already been stopped, so the session must request the last valid recipe again.
 - An export waits for the current render, unless a newer one replaces that. Later renders wait for the export.
@@ -577,7 +579,7 @@ If the worker crashes, the session restarts it, reloads the current source, and 
 ## 11. Testing
 
 1. **Upstream test images.** Run the core against `dither`'s images in `images/input` and compare with `images/output`. Leave out the random-noise ones. Download the "peppers" photo and the images made from it instead of committing them, because its license is not stated. Some of these images are transparent, so compare RGB only where alpha is 255, and compare alpha everywhere.
-2. **didder fixtures.** A script builds didder at the pinned commit and generates outputs for every built-in matrix, all special Bayer sizes and several others, serpentine on and off, strengths of -1, 0.64, and 1, each adjustment, resizing up and down, recolor, and automatic palettes. Commit the outputs so that normal test runs do not need Go. Inputs must be opaque, 8-bit RGB PNGs. Include animated GIFs with fixed and automatic palettes, and compare their frames, delays, and loop counts.
+2. **didder fixtures.** A script builds didder at the pinned commit and generates outputs for every built-in matrix, all special Bayer sizes and several others, serpentine on and off, strengths of -1, 0.64, and 1, each adjustment, resizing up and down, recolor, and automatic palettes. Because Grainwright picks other colors, the cases with automatic palettes use the colors in didder's output. Commit the outputs so that normal test runs do not need Go. Inputs must be opaque, 8-bit RGB PNGs. Include animated GIFs with fixed and automatic palettes, and compare their frames, delays, and loop counts.
 3. **Comparison rule.** Decoded pixels must match exactly for 1 and 2, apart from the differences in section 7. File bytes do not need to match.
 4. **Property tests.** Slice size never changes the output, switching recipes at any moment gives the same image as starting fresh, every output color is in the palette, the fast color search matches a plain one, and the WebAssembly build matches native output.
 5. **Random noise.** Commit our own reference outputs, and check that a mid-gray image comes out close to the expected mix of black and white.

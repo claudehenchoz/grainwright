@@ -220,7 +220,7 @@ In batch mode, an empty width or height reads "Auto", and a note says "Applies t
 
 **From image**
 
-- A "Colors" menu: 2, 4, 8, 16, 32, 64, 128, or 256.
+- A "Colors" menu: 2, 4, 8, 16, 32, 64, 128, or 256. The colors that stand out most are picked, and shown from dark to light.
 - The resulting swatches, read-only, with a **Keep these colors** button that turns them into a fixed palette. In a batch, add: "Each frame gets its own colors. Keep these colors to use the same ones for every frame."
 
 **Recolor** is a checkbox. When on, a note says "Colors are swapped after dithering.", and each color row gains a second swatch, hex field, and opacity field. It starts with the same colors as the palette. Adding or removing a color changes both lists in one step.
