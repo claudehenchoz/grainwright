@@ -42,10 +42,15 @@ struct Adjusted {
     state: AdjustState,
 }
 
+/// Rows are adjusted shortly before they are dithered, so that the first ones
+/// can be shown soon.
 #[derive(Debug)]
 enum AdjustState {
-    /// The rows finished so far.
-    Building(Vec<u8>),
+    /// Rows from `rows` on are not filled in yet.
+    Building {
+        image: Image,
+        rows: usize,
+    },
     Ready(Arc<Image>),
 }
 
@@ -66,6 +71,8 @@ struct Dithered {
     key: DitherKey,
     job: Job,
     rows: usize,
+    /// See [`crate::Plan::rows_ahead`].
+    rows_ahead: usize,
     indices: Vec<u8>,
 }
 
@@ -94,6 +101,20 @@ impl Engine {
     /// The image as opened.
     pub fn source(&self) -> &Image {
         &self.source
+    }
+
+    /// The image after resizing and before any other change.
+    pub fn resized_source(&self, recipe: &Recipe) -> Result<Arc<Image>, Error> {
+        let (width, height) = recipe.output_size(self.source.width(), self.source.height())?;
+        let fits = |image: &&Arc<Image>| (image.width(), image.height()) == (width, height);
+        if let Some(image) = [Some(&self.source), self.resized.as_ref()]
+            .into_iter()
+            .flatten()
+            .find(fits)
+        {
+            return Ok(image.clone());
+        }
+        Ok(Arc::new(adjust::resize(&self.source, width, height)))
     }
 
     /// Switches to a recipe. `frame` is the position in a batch.
@@ -190,28 +211,47 @@ impl Engine {
             let state = if settings.is_neutral() {
                 AdjustState::Ready(resized.clone())
             } else {
-                AdjustState::Building(Vec::with_capacity(resized.rgba().len()))
-            };
-            Adjusted { settings, state }
-        });
-        let image = match &mut adjusted.state {
-            AdjustState::Ready(image) => image.clone(),
-            AdjustState::Building(rgba) => {
-                let start = rgba.len();
-                let end = resized.rgba().len().min(start + max_rows * width * 4);
-                rgba.extend_from_slice(&resized.rgba()[start..end]);
-                adjusted.settings.apply(rgba[start..].as_chunks_mut().0);
-                if end == resized.rgba().len() {
-                    let rgba = std::mem::take(rgba);
-                    let image = Image {
+                let rgba = vec![0; width * height * 4];
+                AdjustState::Building {
+                    image: Image {
                         width,
                         height,
                         rgba,
-                    };
-                    adjusted.state = AdjustState::Ready(Arc::new(image));
+                    },
+                    rows: 0,
                 }
+            };
+            Adjusted { settings, state }
+        });
+        // How many rows the next stage needs. An automatic palette needs all.
+        let started = self.dithered.as_ref().filter(|_| target.dither_checked);
+        let needed = match started {
+            Some(d) => height.min(d.rows + max_rows + d.rows_ahead),
+            None if matches!(target.recipe.palette, PaletteSource::Fixed { .. }) => 0,
+            None => height,
+        };
+        if let AdjustState::Building { image, rows } = &mut adjusted.state {
+            if *rows < needed {
+                let end = height.min(*rows + max_rows);
+                let bytes = *rows * width * 4..end * width * 4;
+                let part = &mut image.rgba[bytes.clone()];
+                part.copy_from_slice(&resized.rgba()[bytes]);
+                adjusted.settings.apply(part.as_chunks_mut().0);
+                *rows = end;
                 return nothing;
             }
+            if *rows == height {
+                let rgba = std::mem::take(&mut image.rgba);
+                adjusted.state = AdjustState::Ready(Arc::new(Image {
+                    width,
+                    height,
+                    rgba,
+                }));
+            }
+        }
+        let image = match &adjusted.state {
+            AdjustState::Building { image, .. } => image,
+            AdjustState::Ready(image) => image,
         };
 
         let checked = "the recipe was validated";
@@ -222,7 +262,7 @@ impl Engine {
                     PaletteState::Ready(Palette::new(colors).expect(checked))
                 }
                 &PaletteSource::Auto { count } => {
-                    PaletteState::Building(MedianCut::new(&image, count))
+                    PaletteState::Building(MedianCut::new(image, count))
                 }
             },
         });
@@ -252,10 +292,12 @@ impl Engine {
                     key,
                     job: plan.start(width, height),
                     rows: 0,
+                    rows_ahead: plan.rows_ahead(),
                     indices: vec![0; width * height],
                 });
             }
             target.dither_checked = true;
+            return nothing;
         }
         let dithered = self.dithered.as_mut().expect("it was just made");
 

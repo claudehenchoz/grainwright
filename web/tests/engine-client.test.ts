@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { afterEach, expect, test } from "vitest";
+import { loadCore } from "../src/session/core";
 import { EngineClient, type RenderEvents } from "../src/session/engine-client";
-import type { AppError, Recipe, Request, Response } from "../src/worker/protocol";
+import type { AppError, Recipe, Request, Response, Start } from "../src/worker/protocol";
+import { pause, photo, same } from "./helpers";
+
+const { module } = await loadCore();
 
 const DEFAULT: Recipe = {
   version: 1,
@@ -17,19 +21,6 @@ const DEFAULT: Recipe = {
   strength: 1,
   upscale: 1,
 };
-
-async function photo(width: number, height: number, seed = 1): Promise<Blob> {
-  const image = new ImageData(width, height);
-  for (let i = 0; i < width * height; i++) {
-    const x = i % width;
-    const y = Math.floor(i / width);
-    const wave = 128 + 90 * Math.sin((x * seed) / 47) * Math.cos(y / 31) + ((x * 31 + y * 17) % 23);
-    image.data.set([wave, 255 - wave * 0.7, (x / width) * 255, 255], i * 4);
-  }
-  const canvas = new OffscreenCanvas(width, height);
-  canvas.getContext("2d")!.putImageData(image, 0, 0);
-  return canvas.convertToBlob({ type: "image/png" });
-}
 
 /** Draws events the way the interface will, and notes every one. */
 class Screen implements RenderEvents {
@@ -80,7 +71,7 @@ afterEach(() => {
 
 function start(worker?: Worker) {
   const screen = new Screen();
-  const client = new EngineClient(screen, worker);
+  const client = new EngineClient(screen, module, worker);
   clients.push(client);
   const render = (recipe: Recipe) => {
     screen.wanted = client.render(recipe);
@@ -97,10 +88,6 @@ async function fresh(file: Blob, recipe: Recipe) {
   return screen.canvas;
 }
 
-const same = (a: Uint8ClampedArray, b: Uint8ClampedArray) =>
-  a.length === b.length && a.every((v, i) => v === b[i]);
-
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Variations that restart from different stages. */
 function variation(i: number): Recipe {
@@ -236,9 +223,9 @@ test("opening another image cancels the first", async () => {
 
 /** A worker whose messages are written by the test. */
 class FakeWorker {
-  sent: Request[] = [];
+  sent: (Start | Request)[] = [];
   onmessage: ((event: { data: Response }) => void) | null = null;
-  postMessage(request: Request) {
+  postMessage(request: Start | Request) {
     this.sent.push(request);
   }
   terminate() {}

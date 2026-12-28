@@ -8,6 +8,7 @@ const browsers = (process.env.BROWSERS ?? "chromium,firefox").split(",");
 export default defineConfig({
   worker: { format: "es" },
   test: {
+    globalSetup: "tests/server.ts",
     include: ["tests/**/*.test.ts"],
     browser: {
       enabled: true,

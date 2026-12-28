@@ -79,6 +79,15 @@ impl Plan {
         })
     }
 
+    /// How many rows after the current one must be ready in the image before a
+    /// row can be dithered.
+    pub(crate) fn rows_ahead(&self) -> usize {
+        match &self.kernel {
+            Kernel::Diffusion { height, .. } => height - 1,
+            _ => 0,
+        }
+    }
+
     /// Starts dithering an image of the given size.
     ///
     /// # Panics
@@ -220,7 +229,8 @@ impl Job {
     /// Dithers up to `max_rows` more rows and returns the range that was done,
     /// which is empty once the image is finished.
     ///
-    /// Pass the same image and output on every call.
+    /// Pass the same image and output on every call. Rows of the image that are
+    /// not needed yet may still change, see [`Plan::rows_ahead`].
     ///
     /// # Panics
     ///

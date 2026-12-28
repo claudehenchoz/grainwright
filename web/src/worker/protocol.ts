@@ -38,6 +38,9 @@ export type ErrorCode =
   | "unsupported_format"
   | "decode_failed"
   | "image_too_large"
+  | "fetch_blocked"
+  | "fetch_http_error"
+  | "no_image_in_paste"
   | "invalid_recipe"
   | "invalid_matrix"
   | "invalid_color"
@@ -52,6 +55,19 @@ export type ExportOptions =
   | { format: "png"; compression: "default" | "none" | "fast" | "best" }
   | { format: "gif" };
 
+/** A black-to-white ramp, linear in sRGB values. */
+export type RampOptions = {
+  width: number;
+  height: number;
+  palette: RGB[];
+  recolor: RGBA[] | null;
+  method: Method;
+  strength: number;
+};
+
+/** The first message, with the compiled engine. */
+export type Start = { type: "start"; module: WebAssembly.Module };
+
 /** Every request has its own id, higher than all before it. */
 export type Request =
   /** Replaces the image, unless the file cannot be read. */
@@ -59,7 +75,11 @@ export type Request =
   /** Replaces any earlier render. `frame` is the position in a batch. */
   | { type: "render"; id: number; recipe: Recipe; frame: number }
   | { type: "export"; id: number; recipe: Recipe; frame: number; options: ExportOptions }
-  /** Stops an export. */
+  /** The open image after resizing. Answered between slices of other work. */
+  | { type: "source"; id: number; recipe: Recipe }
+  /** Dithers a ramp. Answered between slices of other work. */
+  | { type: "ramp"; id: number; options: RampOptions }
+  /** Stops a render or an export. */
   | { type: "cancel"; id: number };
 
 /** `id` is that of the request. */
@@ -76,6 +96,8 @@ export type Response =
     }
   | { type: "rendered"; id: number; palette: RGB[]; grayscale: boolean; durationMs: number }
   | { type: "exported"; id: number; file: Blob }
+  /** The answer to `source` and `ramp`. */
+  | { type: "pixels"; id: number; width: number; pixels: Uint8Array<ArrayBuffer> }
   | { type: "error"; id: number; error: AppError }
   /** The engine is unusable and the worker must be replaced. */
   | { type: "crashed"; message: string };

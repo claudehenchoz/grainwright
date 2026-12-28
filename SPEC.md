@@ -1,6 +1,6 @@
 # Grainwright specification (engine and session)
 
-Status: draft 4, 2026-12-28. Milestones 1 to 4 are done.
+Status: draft 4, 2026-12-28. Milestones 1 to 5 are done.
 
 This document covers everything below the visual interface: image import, the processing pipeline, dithering, undo history, scheduling, and export. Layout, controls, and visual design are in [DESIGN.md](DESIGN.md). Section 10 defines the API that the UI is built on.
 
@@ -328,9 +328,9 @@ These come from reading upstream's source. The rows marked * were also confirmed
 - Opening an image, changing any recipe field, applying a preset, and re-rolling a seed are all actions. So are the batch actions in section 9. Zoom, pan, frame selection, export, and other view state are not.
 - A change that produces an identical document adds no entry.
 
-**Continuous input.** A slider drag must update the image live but create one history entry. `preview()` renders without recording, `commit()` records the current state once, and `cancelPreview()` returns to the last recorded state. Calling undo during a preview cancels the preview.
+**Continuous input.** A slider drag must update the image live but create one history entry. `preview()` renders without recording, `commit()` records the current state once, and `cancelPreview()` returns to the last recorded state. Several previews add up until then. Calling undo during a preview cancels the preview. Redo cancels it and then redoes. Opening an image ends a preview and includes it in the new entry.
 
-**Sources.** Each opened image is kept as its original encoded `Blob`, identified by a SHA-256 of its bytes, so opening the same image twice stores it once. A source is released when no history entry refers to it. Undoing past an image change decodes the earlier image again.
+**Sources.** Each opened image is kept as its original encoded `Blob`, identified by a SHA-256 of its bytes, so opening the same image twice stores it once. (Browsers offer SHA-256 only on HTTPS and localhost. On plain HTTP, each opening is stored separately.) A source is released when no history entry refers to it. Undoing past an image change decodes the earlier image again.
 
 "No limit" therefore means no artificial cap; browser memory is still finite. If storing a new source fails, report it and leave history intact. Never drop old entries silently.
 
@@ -338,7 +338,8 @@ These come from reading upstream's source. The rows marked * were also confirmed
 
 - Every recipe change starts a render of the whole current image (in a batch, the selected frame) at its real output size. Previews are never dithered at reduced resolution, because that would show a different pattern.
 - The newest request wins. The worker runs dithering in slices of about 8 ms and checks for newer requests between them. Results from superseded renders are discarded.
-- Finished rows may be sent as they become available, so large images appear from the top down.
+- Finished rows are sent as they become available, so large images appear from the top down. Rows are adjusted shortly before they are dithered, so that the first ones appear soon.
+- **During a drag**, a render may run for up to 400 ms before a newer preview replaces it. Otherwise a fast drag would restart rendering forever and show nothing. Recording the change, undoing it, or changing the output size replaces the render at once. On the laptop in section 8.4, a 1920x1080 image with 4 colors is redrawn completely 3 to 4 times per second during a drag. At 12 megapixels, only the top part follows the drag.
 - The last completed image stays visible until new rows arrive.
 - Resizing, and each level of an automatic palette, run in one piece. At 12 megapixels they take about 230 ms and up to 90 ms in native code, so a newer request may wait that long. Every other stage can be interrupted.
 - Requests are numbered. The worker drops renders that have been replaced, and `EngineClient` on the main thread drops messages about them that were already on their way.
@@ -387,7 +388,7 @@ Writing a PNG or GIF takes 34 to 67 ms, and opening a PNG or JPEG under 40 ms.
 
 **Response to edits.** When an edit replaces a 12 megapixel render that takes over a second, its first rows arrive after about 15 ms.
 
-**Download.** The engine is about 520 KB compressed, up from 26 KB before the file readers were added. The JPEG reader is the largest part. Building the readers for size saves only 5%.
+**Download.** The engine is about 540 KB compressed, up from 26 KB before the file readers were added. The JPEG reader is the largest part. Building the readers for size saves only 5%.
 
 Large color images cannot be redrawn completely during a slider drag. This is why section 8.2 requires that finished rows appear at once and that newer requests interrupt older ones.
 
@@ -429,7 +430,11 @@ The whole recipe is applied, not only the dithering method, so all frames get th
 ## 10. API for the UI
 
 ```ts
+function createSession(): Promise<Session>;   // loads the engine first
+
 interface Session {
+  readonly core: Core;                      // the parts that answer at once, see below
+
   // Import
   openFiles(files: File[]): Promise<OpenResult>;
   openUrl(url: string): Promise<OpenResult>;
@@ -450,10 +455,11 @@ interface Session {
   renderRamp(options: RampOptions): Promise<ImageData>;   // tone strip
 
   // Edit
-  preview(patch: Partial<Recipe>): void;
+  // Invalid settings are returned as an error and change nothing.
+  preview(patch: Partial<Recipe>): AppError | null;
   commit(): void;
   cancelPreview(): void;
-  apply(patch: Partial<Recipe>): void;      // preview and commit in one step
+  apply(patch: Partial<Recipe>): AppError | null;   // preview and commit in one step
   setApplyExif(on: boolean): void;          // all frames when in a batch
 
   // History
@@ -468,7 +474,16 @@ interface Session {
   // Observe
   readonly state: SessionState;
   subscribe(listener: (event: SessionEvent) => void): () => void;
+  dispose(): void;
 }
+
+type Core = {
+  defaultRecipe: Recipe;
+  matrices: BuiltInMatrices;                // every built-in matrix with its values
+  parsePalette(text: string, allowAlpha: boolean): RGBA[];   // throws an AppError
+  parseMatrix(kind: "ordered" | "diffusion", json: string);  // throws an AppError
+  checkRecipe(recipe: Recipe, size: { width: number; height: number });
+};
 
 // Left-to-right black-to-white ramp, linear in sRGB values, sent through stages 7 and 8.
 type RampOptions = {
@@ -527,9 +542,11 @@ type ErrorCode =
   | "gif_palette_full" | "out_of_memory" | "engine_crashed";
 ```
 
-`sourceSize`, `outputSize`, `resolvedPalette`, and `grayscaleActive` describe the selected frame in a batch. Calling a batch method in single mode, or `startBatch` in batch mode, is a programming error and throws. A patch replaces whole top-level fields; nested objects are not merged. Edits made before an image is open are recorded normally and apply once one is opened. The core also exports `parsePalette(text)`, `parseMatrix(kind, json)`, and the lists of built-in matrices with their values.
+`sourceSize`, `outputSize`, `resolvedPalette`, and `grayscaleActive` describe the selected frame in a batch. Calling a batch method in single mode, or `startBatch` in batch mode, is a programming error and throws. A patch replaces whole top-level fields; nested objects are not merged. Edits made before an image is open are recorded normally and apply once one is opened. An import that is replaced by a newer one is rejected with `cancelled`, and so are cancelled exports. Files that cannot be read do not reject; they are listed in `failed`.
 
-If the worker crashes, the session restarts it, reloads the current source, and renders again. History is unaffected. A second crash on the same document reports `engine_crashed` instead of retrying.
+The engine is compiled once and shared between the workers and the main thread. The main thread uses it only for short checks, such as whether a recipe is valid, which takes about 3 ms per edit.
+
+If the worker crashes, the session restarts it, reloads the current source, and renders again. History is unaffected. A second crash on the same document reports `engine_crashed` instead of retrying. Changing the document, such as by undoing, tries again. If the engine crashes while a new file is being opened, only that file fails.
 
 ### Export rules
 

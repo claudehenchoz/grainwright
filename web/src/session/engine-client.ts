@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { AppError, ExportOptions, RGB, Recipe, Request, Response } from "../worker/protocol";
+import type {
+  AppError,
+  ExportOptions,
+  RGB,
+  RampOptions,
+  Recipe,
+  Request,
+  Response,
+  Start,
+} from "../worker/protocol";
 
 export type Opened = { width: number; height: number; animationFrames: number };
 
@@ -14,7 +23,7 @@ export type RenderEvents = {
 
 type Pending = { resolve(value: never): void; reject(error: AppError): void };
 
-const cancelled: AppError = { code: "cancelled", message: "This was cancelled." };
+export const cancelled: AppError = { code: "cancelled", message: "This was cancelled." };
 
 /**
  * Talks to one engine worker.
@@ -37,12 +46,13 @@ export class EngineClient {
   #pending = new Map<number, Pending>();
   #crash: AppError | null = null;
 
-  constructor(events: RenderEvents, worker = createWorker()) {
+  constructor(events: RenderEvents, module: WebAssembly.Module, worker = createWorker()) {
     this.#events = events;
     this.#worker = worker;
     worker.onmessage = ({ data }: MessageEvent<Response>) => this.#receive(data);
     // Such as when the worker's script cannot be loaded.
     worker.onerror = (event) => this.#crashed(event.message);
+    worker.postMessage({ type: "start", module } satisfies Start);
   }
 
   /**
@@ -66,6 +76,12 @@ export class EngineClient {
     return id;
   }
 
+  /** Stops the current render. */
+  stop() {
+    if (this.#render !== null) this.#send({ type: "cancel", id: this.#render });
+    this.#render = null;
+  }
+
   /** Renders and writes a file. An unfinished render continues afterwards. */
   export(
     recipe: Recipe,
@@ -82,6 +98,16 @@ export class EngineClient {
     return this.#request<Blob>({ type: "export", id, recipe, frame, options }).finally(() =>
       signal?.removeEventListener("abort", cancel),
     );
+  }
+
+  /** The open image after resizing and before any other change. */
+  source(recipe: Recipe): Promise<ImageData> {
+    return this.#request({ type: "source", id: this.#nextId(), recipe });
+  }
+
+  /** A dithered black-to-white ramp. */
+  ramp(options: RampOptions): Promise<ImageData> {
+    return this.#request({ type: "ramp", id: this.#nextId(), options });
   }
 
   /** Stops the worker and cancels everything. */
@@ -125,11 +151,13 @@ export class EngineClient {
       case "exported":
         this.#settle(message.id)?.resolve(message.file as never);
         break;
+      case "pixels":
+        this.#settle(message.id)?.resolve(imageData(message.pixels, message.width) as never);
+        break;
       case "rows": {
         if (message.id !== this.#render) break;
         const { id, width, height, y, pixels } = message;
-        const data = new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.length);
-        this.#events.rows(id, y, new ImageData(data, width), width, height);
+        this.#events.rows(id, y, imageData(pixels, width), width, height);
         break;
       }
       case "rendered": {
@@ -179,6 +207,11 @@ export class EngineClient {
   }
 }
 
-function createWorker() {
+function imageData(pixels: Uint8Array<ArrayBuffer>, width: number) {
+  const data = new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.length);
+  return new ImageData(data, width);
+}
+
+export function createWorker() {
   return new Worker(new URL("../worker/worker.ts", import.meta.url), { type: "module" });
 }
