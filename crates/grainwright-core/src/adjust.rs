@@ -4,7 +4,7 @@
 // https://github.com/disintegration/imaging v1.6.2, under the MIT license. See
 // THIRD_PARTY.md.
 
-use crate::Image;
+use crate::{Image, Recipe};
 
 /// Adds 0.5, truncates, and limits to a byte.
 fn clamp8(v: f64) -> u8 {
@@ -12,8 +12,51 @@ fn clamp8(v: f64) -> u8 {
     (v + 0.5) as u8
 }
 
-pub(crate) fn grayscale(image: &mut Image) {
-    for [r, g, b, _] in image.pixels_mut() {
+/// The settings for stages 2 to 5, which change each pixel on its own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Adjustments {
+    grayscale: bool,
+    saturation: f64,
+    contrast: f64,
+    brightness: f64,
+}
+
+impl Adjustments {
+    pub(crate) fn new(recipe: &Recipe) -> Self {
+        let grayscale = recipe.grayscale_active();
+        Self {
+            grayscale,
+            // Removing all saturation is done by the grayscale stage. Gray
+            // pixels have no saturation to change.
+            saturation: if grayscale { 0.0 } else { recipe.saturation },
+            contrast: recipe.contrast,
+            brightness: recipe.brightness,
+        }
+    }
+
+    /// Whether these settings change nothing.
+    pub(crate) fn is_neutral(&self) -> bool {
+        !self.grayscale && self.saturation == 0.0 && self.contrast == 0.0 && self.brightness == 0.0
+    }
+
+    pub(crate) fn apply(&self, pixels: &mut [[u8; 4]]) {
+        if self.grayscale {
+            grayscale(pixels);
+        }
+        if self.saturation != 0.0 {
+            saturation(pixels, self.saturation);
+        }
+        if self.contrast != 0.0 {
+            contrast(pixels, self.contrast);
+        }
+        if self.brightness != 0.0 {
+            brightness(pixels, self.brightness);
+        }
+    }
+}
+
+fn grayscale(pixels: &mut [[u8; 4]]) {
+    for [r, g, b, _] in pixels {
         let y = 0.299 * f64::from(*r) + 0.587 * f64::from(*g) + 0.114 * f64::from(*b);
         let y = clamp8(y);
         (*r, *g, *b) = (y, y, y);
@@ -21,18 +64,18 @@ pub(crate) fn grayscale(image: &mut Image) {
 }
 
 /// `percent` is from -100 to 100.
-pub(crate) fn saturation(image: &mut Image, percent: f64) {
+fn saturation(pixels: &mut [[u8; 4]], percent: f64) {
     let multiplier = 1.0 + percent / 100.0;
-    for [r, g, b, _] in image.pixels_mut() {
+    for [r, g, b, _] in pixels {
         let (h, s, l) = rgb_to_hsl(*r, *g, *b);
         [*r, *g, *b] = hsl_to_rgb(h, (s * multiplier).min(1.0), l);
     }
 }
 
 /// `percent` is from -100 to 100.
-pub(crate) fn contrast(image: &mut Image, percent: f64) {
+fn contrast(pixels: &mut [[u8; 4]], percent: f64) {
     let v = (100.0 + percent) / 100.0;
-    apply_table(image, |i| {
+    apply_table(pixels, |i| {
         if v < 2.0 {
             let slope = if v <= 1.0 { v } else { 1.0 / (2.0 - v) };
             clamp8((0.5 + (i / 255.0 - 0.5) * slope) * 255.0)
@@ -45,14 +88,14 @@ pub(crate) fn contrast(image: &mut Image, percent: f64) {
 }
 
 /// `percent` is from -100 to 100.
-pub(crate) fn brightness(image: &mut Image, percent: f64) {
+fn brightness(pixels: &mut [[u8; 4]], percent: f64) {
     let shift = 255.0 * percent / 100.0;
-    apply_table(image, |i| clamp8(i + shift));
+    apply_table(pixels, |i| clamp8(i + shift));
 }
 
-fn apply_table(image: &mut Image, f: impl Fn(f64) -> u8) {
+fn apply_table(pixels: &mut [[u8; 4]], f: impl Fn(f64) -> u8) {
     let table: [u8; 256] = std::array::from_fn(|i| f(i as f64));
-    for [r, g, b, _] in image.pixels_mut() {
+    for [r, g, b, _] in pixels {
         for v in [r, g, b] {
             *v = table[usize::from(*v)];
         }
@@ -223,7 +266,7 @@ mod tests {
         let original = image(&[[0, 10, 200, 255], [255, 255, 255, 3], [90, 91, 92, 0]]);
         for f in [saturation, contrast, brightness] {
             let mut copy = original.clone();
-            f(&mut copy, 0.0);
+            f(copy.pixels_mut(), 0.0);
             assert_eq!(copy, original);
         }
     }
@@ -231,9 +274,9 @@ mod tests {
     #[test]
     fn extreme_contrast() {
         let mut a = image(&[[127, 128, 0, 9]]);
-        contrast(&mut a, 100.0);
+        contrast(a.pixels_mut(), 100.0);
         assert_eq!(a.pixels(), [[0, 255, 0, 9]]);
-        contrast(&mut a, -100.0);
+        contrast(a.pixels_mut(), -100.0);
         assert_eq!(a.pixels(), [[128, 128, 128, 9]]);
     }
 

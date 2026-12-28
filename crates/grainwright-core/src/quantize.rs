@@ -3,39 +3,60 @@
 // Ported from https://github.com/joshdk/quantize (commit 65999d3), under the
 // MIT license. See THIRD_PARTY.md.
 
+use std::ops::Range;
+
 use crate::{Image, Rgb};
 
-/// Picks `count` colors that represent the image, using median cut. `count`
-/// must be a power of two. Fully transparent pixels are ignored.
+/// Picks colors that represent an image, using median cut. Fully transparent
+/// pixels are ignored.
 ///
 /// Each level sorts every group by its widest channel and splits it in half.
 /// The sort is stable, so the starting order, column by column, matters.
-pub(crate) fn median_cut(image: &Image, count: usize) -> Vec<Rgb> {
-    debug_assert!(count.is_power_of_two());
-    let pixels = image.pixels();
-    let mut colors: Vec<Rgb> = Vec::with_capacity(pixels.len());
-    for x in 0..image.width() {
-        let column = pixels[x..].iter().step_by(image.width());
-        colors.extend(column.filter(|p| p[3] > 0).map(|&[r, g, b, _]| [r, g, b]));
+#[derive(Debug)]
+pub(crate) struct MedianCut {
+    colors: Vec<Rgb>,
+    scratch: Vec<Rgb>,
+    groups: Vec<Range<usize>>,
+    levels: u32,
+}
+
+impl MedianCut {
+    /// `count` must be a power of two.
+    pub(crate) fn new(image: &Image, count: usize) -> Self {
+        debug_assert!(count.is_power_of_two());
+        let pixels = image.pixels();
+        let mut colors: Vec<Rgb> = Vec::with_capacity(pixels.len());
+        for x in 0..image.width() {
+            let column = pixels[x..].iter().step_by(image.width());
+            colors.extend(column.filter(|p| p[3] > 0).map(|&[r, g, b, _]| [r, g, b]));
+        }
+        let everything = 0..colors.len();
+        Self {
+            scratch: vec![[0; 3]; colors.len()],
+            colors,
+            groups: vec![everything],
+            levels: count.ilog2(),
+        }
     }
 
-    let mut scratch = vec![[0; 3]; colors.len()];
-    let everything = 0..colors.len();
-    let mut groups = vec![everything];
-    for _ in 0..count.ilog2() {
-        groups = groups
-            .into_iter()
-            .flat_map(|group| {
-                sort_by_widest_channel(&mut colors[group.clone()], &mut scratch[group.clone()]);
+    /// Splits every group once. Returns the palette after the last split.
+    pub(crate) fn step(&mut self) -> Option<Vec<Rgb>> {
+        if self.levels > 0 {
+            self.levels -= 1;
+            let mut halves = Vec::with_capacity(self.groups.len() * 2);
+            for group in self.groups.drain(..) {
+                sort_by_widest_channel(
+                    &mut self.colors[group.clone()],
+                    &mut self.scratch[group.clone()],
+                );
                 let middle = group.start + group.len() / 2;
-                [group.start..middle, middle..group.end]
-            })
-            .collect();
+                halves.extend([group.start..middle, middle..group.end]);
+            }
+            self.groups = halves;
+        }
+        let average = |group: &Range<usize>| average(&self.colors[group.clone()]);
+        (self.levels == 0).then(|| self.groups.iter().map(average).collect())
     }
-    groups
-        .into_iter()
-        .map(|group| average(&colors[group]))
-        .collect()
 }
 
 fn sort_by_widest_channel(colors: &mut [Rgb], scratch: &mut [Rgb]) {
@@ -86,6 +107,15 @@ fn average(colors: &[Rgb]) -> Rgb {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn median_cut(image: &Image, count: usize) -> Vec<Rgb> {
+        let mut cut = MedianCut::new(image, count);
+        loop {
+            if let Some(colors) = cut.step() {
+                return colors;
+            }
+        }
+    }
 
     #[test]
     fn small_images_still_fill_the_palette() {

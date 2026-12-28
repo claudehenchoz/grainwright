@@ -1,6 +1,6 @@
 # Grainwright specification (engine and session)
 
-Status: draft 4, 2026-12-28. Milestones 1 to 3 are done.
+Status: draft 4, 2026-12-28. Milestones 1 to 4 are done.
 
 This document covers everything below the visual interface: image import, the processing pipeline, dithering, undo history, scheduling, and export. Layout, controls, and visual design are in [DESIGN.md](DESIGN.md). Section 10 defines the API that the UI is built on.
 
@@ -340,10 +340,14 @@ These come from reading upstream's source. The rows marked * were also confirmed
 - The newest request wins. The worker runs dithering in slices of about 8 ms and checks for newer requests between them. Results from superseded renders are discarded.
 - Finished rows may be sent as they become available, so large images appear from the top down.
 - The last completed image stays visible until new rows arrive.
+- Resizing, and each level of an automatic palette, run in one piece. At 12 megapixels they take about 230 ms and up to 90 ms in native code, so a newer request may wait that long. Every other stage can be interrupted.
+- Requests are numbered. The worker drops renders that have been replaced, and `EngineClient` on the main thread drops messages about them that were already on their way.
+- A render whose recipe is not valid reports an error and draws nothing. The render before it has already been stopped, so the session must request the last valid recipe again.
+- An export waits for the current render, unless a newer one replaces that. Later renders wait for the export.
 
 ### 8.3 Stage cache
 
-The worker keeps the latest result of each stage and restarts from the first one affected:
+The engine (`Engine` in `grainwright-core`) keeps the latest result of each stage and restarts from the first one affected:
 
 | Change | Restart from |
 |---|---|
@@ -370,7 +374,18 @@ Safari's engine has not been measured yet.
 
 **Targets.** On this laptop, black and white at 1920x1080 should finish within 70 ms, and 16 colors within 300 ms. Later milestones must not make any case in the table clearly slower.
 
-**Other stages** at 1920x1080, in either browser: saturation adds about 100 ms, an automatic palette about 200 ms, and contrast or brightness under 20 ms. Writing a PNG or GIF takes 55 to 75 ms, and opening a PNG or JPEG under 30 ms.
+**Other changes** at 1920x1080 with 4 colors and Bayer 8x8, from the settings to the finished pixels, in Chromium / Firefox. Every change except recolor includes dithering again, which takes 122 / 134 ms alone.
+
+| Change | Time |
+|---|---|
+| Saturation | 261 / 196 ms |
+| Contrast | 153 / 139 ms |
+| Saturation, with an automatic palette of 16 | 387 / 366 ms |
+| Recolor | 20 / 17 ms |
+
+Writing a PNG or GIF takes 34 to 67 ms, and opening a PNG or JPEG under 40 ms.
+
+**Response to edits.** When an edit replaces a 12 megapixel render that takes over a second, its first rows arrive after about 15 ms.
 
 **Download.** The engine is about 520 KB compressed, up from 26 KB before the file readers were added. The JPEG reader is the largest part. Building the readers for size saves only 5%.
 
@@ -538,7 +553,7 @@ If the worker crashes, the session restarts it, reloads the current source, and 
 1. **Upstream test images.** Run the core against `dither`'s images in `images/input` and compare with `images/output`. Leave out the random-noise ones. Download the "peppers" photo and the images made from it instead of committing them, because its license is not stated. Some of these images are transparent, so compare RGB only where alpha is 255, and compare alpha everywhere.
 2. **didder fixtures.** A script builds didder at the pinned commit and generates outputs for every built-in matrix, all special Bayer sizes and several others, serpentine on and off, strengths of -1, 0.64, and 1, each adjustment, resizing up and down, recolor, and automatic palettes. Commit the outputs so that normal test runs do not need Go. Inputs must be opaque, 8-bit RGB PNGs. Include animated GIFs with fixed and automatic palettes, and compare their frames, delays, and loop counts.
 3. **Comparison rule.** Decoded pixels must match exactly for 1 and 2, apart from the differences in section 7. File bytes do not need to match.
-4. **Property tests.** Slice size never changes the output, every output color is in the palette, the fast color search matches a plain one, and the WebAssembly build matches native output.
+4. **Property tests.** Slice size never changes the output, switching recipes at any moment gives the same image as starting fresh, every output color is in the palette, the fast color search matches a plain one, and the WebAssembly build matches native output.
 5. **Random noise.** Commit our own reference outputs, and check that a mid-gray image comes out close to the expected mix of black and white.
 6. **History.** Random sequences of actions, undo, and redo must always return to identical documents. Include a run with 100,000 entries.
 7. **Batch.** A frame rendered in a batch matches the same image rendered in single mode, except for `varyPerFrame` noise. The number of workers never changes the output. Cover undo of every batch action, export with unapplied settings, mismatched sizes, duplicate names, and a failing frame.

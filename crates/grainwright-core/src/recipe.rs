@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
-use crate::adjust;
 use crate::image::check_size;
-use crate::quantize::median_cut;
 use crate::{
-    DiffusionMatrix, Error, ErrorCode, Image, Method, OrderedMatrix, Palette, Plan, RandomRange,
-    Rgb, Rgba,
+    DiffusionMatrix, Engine, Error, ErrorCode, Image, Method, OrderedMatrix, Palette, Plan,
+    RandomRange, Rgb, Rgba,
 };
 
 /// All settings that turn a source image into a dithered one. SPEC.md section 3
@@ -319,13 +319,6 @@ impl Recipe {
         Ok(size)
     }
 
-    /// Stage 1. Returns `None` if the size stays the same.
-    pub fn resized(&self, source: &Image) -> Result<Option<Image>, Error> {
-        let (width, height) = self.output_size(source.width(), source.height())?;
-        let same = (width, height) == (source.width(), source.height());
-        Ok((!same).then(|| adjust::resize(source, width, height)))
-    }
-
     /// Whether the image is converted to grayscale.
     pub fn grayscale_active(&self) -> bool {
         let gray_palette = match &self.palette {
@@ -333,30 +326,6 @@ impl Recipe {
             PaletteSource::Auto { .. } => false,
         };
         self.grayscale || self.saturation <= -100.0 || gray_palette
-    }
-
-    /// Stages 2 to 5.
-    pub fn adjust(&self, image: &mut Image) {
-        if self.grayscale_active() {
-            adjust::grayscale(image);
-        }
-        if self.saturation != 0.0 && self.saturation > -100.0 {
-            adjust::saturation(image, self.saturation);
-        }
-        if self.contrast != 0.0 {
-            adjust::contrast(image, self.contrast);
-        }
-        if self.brightness != 0.0 {
-            adjust::brightness(image, self.brightness);
-        }
-    }
-
-    /// Stage 6, for an adjusted image.
-    pub fn resolve_palette(&self, adjusted: &Image) -> Result<Palette, Error> {
-        match &self.palette {
-            PaletteSource::Fixed { colors } => Palette::new(colors),
-            &PaletteSource::Auto { count } => Palette::new(&median_cut(adjusted, count)),
-        }
     }
 
     /// Prepares stage 7. `frame` is the position in a batch.
@@ -370,42 +339,18 @@ impl Recipe {
         )
     }
 
-    /// The colors of the finished image.
-    pub fn output_colors(&self, palette: &Palette) -> Vec<Rgba> {
-        match &self.recolor {
-            Some(colors) => colors.clone(),
-            None => palette
-                .colors()
-                .iter()
-                .map(|&[r, g, b]| [r, g, b, 255])
-                .collect(),
-        }
-    }
-
     /// Runs stages 1 to 7. `frame` is the position in a batch.
     pub fn render(&self, source: &Image, frame: u32) -> Result<Rendered, Error> {
-        self.validate()?;
-        let mut adjusted = match self.resized(source)? {
-            Some(image) => image,
-            None => source.clone(),
-        };
-        self.adjust(&mut adjusted);
-        let palette = self.resolve_palette(&adjusted)?;
-        let colors = self.output_colors(&palette);
-        let plan = self.plan(palette, frame)?;
-        let indices = plan.dither(adjusted.rgba(), adjusted.width(), adjusted.height());
-        Ok(Rendered {
-            adjusted,
-            indices,
-            colors,
-        })
+        let mut engine = Engine::new(source.clone());
+        engine.begin(self, frame)?;
+        Ok(engine.into_rendered().expect("a recipe was set"))
     }
 }
 
 /// A dithered image as palette indices.
 #[derive(Debug, Clone)]
 pub struct Rendered {
-    pub(crate) adjusted: Image,
+    pub(crate) adjusted: Arc<Image>,
     pub(crate) indices: Vec<u8>,
     pub(crate) colors: Vec<Rgba>,
 }
@@ -423,7 +368,7 @@ impl Rendered {
             "index without color"
         );
         Self {
-            adjusted,
+            adjusted: Arc::new(adjusted),
             indices,
             colors,
         }

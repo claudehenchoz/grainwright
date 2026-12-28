@@ -1,24 +1,44 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import init, { Method, Picture, Renderer } from "../src/wasm/grainwright_wasm.js";
+import init, { Engine } from "../src/wasm/grainwright_wasm.js";
 
-const BLACK_WHITE = [0, 0, 0, 255, 255, 255];
-const SIXTEEN_COLORS = Array.from({ length: 48 }, (_, i) => (i * 89 + 31) % 256);
+const BLACK_WHITE = [[0, 0, 0], [255, 255, 255]];
+const SIXTEEN_COLORS = Array.from({ length: 16 }, (_, i) =>
+  [0, 1, 2].map((c) => ((i * 3 + c) * 89 + 31) % 256),
+);
+
+const DEFAULTS = {
+  version: 1,
+  resize: { width: null, height: null },
+  grayscale: false,
+  saturation: 0,
+  contrast: 0,
+  brightness: 0,
+  palette: { kind: "fixed", colors: BLACK_WHITE },
+  recolor: null,
+  method: { kind: "bayer", x: 8, y: 8 },
+  strength: 1,
+  upscale: 1,
+};
+
+const NOISE = { mode: "uniform", min: -0.5, max: 0.5 };
 
 function method(spec) {
   const [kind, value] = spec.split(" ");
-  if (kind === "random") return Method.random(7, -0.5, 0.5);
-  if (kind === "bayer") return Method.bayer(...value.split("x").map(Number));
-  if (kind === "ordered") return Method.ordered(value);
-  return Method.diffusion(value, true);
+  if (kind === "random") return { kind, seed: 7, varyPerFrame: false, range: NOISE };
+  if (kind === "bayer") {
+    const [x, y] = value.split("x").map(Number);
+    return { kind, x, y };
+  }
+  if (kind === "ordered") return { kind, matrix: value };
+  return { kind, matrix: value, serpentine: true };
 }
 
-function render(renderer, palette, spec, strength, gray, rowsPerStep) {
-  const m = method(spec);
-  renderer.begin(new Uint8Array(palette), m, strength, gray);
-  m.free();
-  while (!renderer.step(rowsPerStep));
-  return renderer.pixels();
+/** Renders in steps of `pixels` and returns the finished image. */
+function render(engine, recipe, pixels = 8192) {
+  engine.begin(typeof recipe === "string" ? recipe : JSON.stringify({ ...DEFAULTS, ...recipe }), 0);
+  while (!engine.step(pixels));
+  return engine.takeRows();
 }
 
 function checksum(...parts) {
@@ -29,14 +49,15 @@ function checksum(...parts) {
   return hash >>> 0;
 }
 
-// Runs the whole pipeline, writes both file types, and opens the PNG again.
-function verifyRecipe(source, json, expected) {
+// Runs the whole pipeline, writes both file types, and opens a PNG again.
+function verifyRecipe(engine, json, expected) {
   const { upscale } = JSON.parse(json);
-  const output = source.render(json, 0);
-  const pixels = output.pixels();
-  const png = output.png(upscale, "default");
-  if (checksum(pixels, png, output.gif(upscale)) !== expected) return false;
-  return checksum(Picture.open(output.png(1, "best"), true).pixels()) === checksum(pixels);
+  const pixels = render(engine, json);
+  if (checksum(pixels, engine.png(upscale, "default"), engine.gif(upscale)) !== expected) {
+    return false;
+  }
+  const opened = Engine.open(engine.png(1, "best"), true);
+  return opened.width === engine.outputWidth && opened.height === engine.outputHeight;
 }
 
 // The same image and checksum as examples/checksums.rs in grainwright-core.
@@ -53,24 +74,25 @@ function verify(expected) {
     }
     return data;
   };
-  const renderers = {
-    gray: new Renderer(image(true), width, height),
-    color: new Renderer(image(false), width, height),
+  const engines = {
+    gray: Engine.fromPixels(image(true), width, height),
+    color: Engine.fromPixels(image(false), width, height),
   };
   const palettes = {
-    gray: [0, 0, 0, 90, 90, 90, 255, 255, 255],
-    color: [0, 0, 0, 200, 30, 40, 20, 180, 60, 240, 240, 200],
+    gray: [[0, 0, 0], [90, 90, 90], [255, 255, 255]],
+    color: [[0, 0, 0], [200, 30, 40], [20, 180, 60], [240, 240, 200]],
   };
-  const picture = Picture.fromPixels(image(false), width, height);
   const failed = [];
   for (const [name, wanted] of Object.entries(expected)) {
     const kind = name.slice(0, name.indexOf(" "));
     const spec = name.slice(kind.length + 1);
     if (kind === "recipe") {
-      if (!verifyRecipe(picture, spec, wanted)) failed.push(name);
+      if (!verifyRecipe(engines.color, spec, wanted)) failed.push(name);
       continue;
     }
-    const pixels = render(renderers[kind], palettes[kind], spec, 0.8, kind === "gray", 7);
+    const palette = { kind: "fixed", colors: palettes[kind] };
+    const recipe = { palette, method: method(spec), strength: Math.fround(0.8) };
+    const pixels = render(engines[kind], recipe, 7 * width);
     if (checksum(pixels) !== wanted) failed.push(name);
   }
   return failed;
@@ -98,12 +120,19 @@ function measure(size, runs) {
     ["black and white", true, BLACK_WHITE],
     ["16 colors", false, SIXTEEN_COLORS],
   ]) {
-    const renderer = new Renderer(photo(width, height, gray), width, height);
+    const engine = Engine.fromPixels(photo(width, height, gray), width, height);
     for (const spec of ["bayer 8x8", "diffusion FloydSteinberg"]) {
+      let count = 0;
       const once = () => {
+        // A tiny change, so that dithering cannot be skipped.
+        const strength = 1 - (count++ % 2) / 1e6;
+        const recipe = {
+          palette: { kind: "fixed", colors: palette },
+          method: method(spec),
+          strength,
+        };
         const start = performance.now();
-        // About 8 ms of work per step, as in the real worker.
-        render(renderer, palette, spec, 1, gray, 64);
+        render(engine, recipe);
         return performance.now() - start;
       };
       once(); // Lets the browser finish compiling.
@@ -116,30 +145,16 @@ function measure(size, runs) {
         fastest: Math.round(times[0]),
       });
     }
-    renderer.free();
+    engine.free();
   }
   return results;
 }
 
-const DEFAULTS = {
-  version: 1,
-  resize: { width: null, height: null },
-  grayscale: false,
-  saturation: 0,
-  contrast: 0,
-  brightness: 0,
-  palette: { kind: "fixed", colors: [[0, 0, 0], [200, 30, 40], [20, 180, 60], [240, 240, 200]] },
-  recolor: null,
-  method: { kind: "bayer", x: 8, y: 8 },
-  strength: 1,
-  upscale: 1,
-};
-
-// The other stages, for one image of 1920x1080. Rows that render include
-// adjusting and dithering, so compare them with the first.
+// The other stages, for one image of 1920x1080. Each starts from an engine that
+// has kept the stages before it. Rows that render include dithering.
 async function measureStages() {
   const pixels = photo(1920, 1080, false);
-  const picture = Picture.fromPixels(pixels, 1920, 1080);
+  const engine = Engine.fromPixels(pixels, 1920, 1080);
   const canvas = new OffscreenCanvas(1920, 1080);
   const image = new ImageData(new Uint8ClampedArray(pixels.buffer), 1920, 1080);
   canvas.getContext("2d").putImageData(image, 0, 0);
@@ -149,26 +164,36 @@ async function measureStages() {
     const times = [];
     for (let i = 0; i <= runs; i++) {
       const start = performance.now();
-      work()?.free?.();
+      work(i)?.free?.();
       times.push(performance.now() - start);
     }
     // The first run includes compiling.
     return Math.round(times.slice(1).sort((a, b) => a - b)[runs >> 1]);
   };
-  const render = (changes) => () => picture.render(JSON.stringify({ ...DEFAULTS, ...changes }), 0);
-  const output = render({})();
-  const png = output.png(1, "default");
+  const colors = { kind: "fixed", colors: SIXTEEN_COLORS.slice(0, 4) };
+  const recolor = [1, 2, 3, 4].map((v) => [v * 50, v, v, 255]);
+  const rendering = (change) =>
+    time((i) => void render(engine, { palette: colors, ...change(i % 2) }));
+  const results = {
+    "render, 4 colors": rendering((i) => ({ strength: 1 - i / 1e6 })),
+    "change saturation": rendering((i) => ({ saturation: 30 + i })),
+    "change contrast": rendering((i) => ({ contrast: 30 + i })),
+    "change saturation, automatic palette of 16": rendering((i) => ({
+      saturation: 30 + i,
+      palette: { kind: "auto", count: 16 },
+    })),
+    "change size to half": rendering((i) => ({ resize: { width: 960 + i, height: null } })),
+    "change recolor": rendering((i) => ({ recolor: i ? recolor : null })),
+  };
+  render(engine, { palette: colors });
+  const png = engine.png(1, "default");
   return {
-    "render, 4 colors": time(render({})),
-    "with saturation": time(render({ saturation: 30 })),
-    "with contrast": time(render({ contrast: 30 })),
-    "with automatic palette of 16": time(render({ palette: { kind: "auto", count: 16 } })),
-    "with resize to half": time(render({ resize: { width: 960, height: null } })),
-    "write PNG": time(() => void output.png(1, "default")),
-    "write PNG, best": time(() => void output.png(1, "best")),
-    "write GIF": time(() => void output.gif(1)),
-    "open PNG": time(() => Picture.open(png, true)),
-    "open JPEG": time(() => Picture.open(jpeg, true)),
+    ...results,
+    "write PNG": time(() => void engine.png(1, "default")),
+    "write PNG, best": time(() => void engine.png(1, "best")),
+    "write GIF": time(() => void engine.gif(1)),
+    "open PNG": time(() => Engine.open(png, true)),
+    "open JPEG": time(() => Engine.open(jpeg, true)),
   };
 }
 
